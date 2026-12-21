@@ -113,3 +113,19 @@ test('the same wake cannot perpetuate itself without a new observation', async t
   assert.deepEqual(second.calls, [{ name: 'schedule_wake', ok: false }]);
   assert.equal(store.get("SELECT id FROM work WHERE status='queued'"), undefined);
 });
+
+test('an identical failed action parks the loop without another model request', async t => {
+  const server = await provider((_body, index) => call('read_file', { path: 'missing.txt' }, 'failed-' + index));
+  t.after(() => server.close());
+  const store = new Store(fixture(t, server.url));
+  t.after(() => store.close());
+  store.acquireWorker();
+  command(store, 'local', { type: 'message', text: 'Read a missing file.' });
+  const result = await executeWork(store, startWork(store)!, AbortSignal.timeout(10_000));
+  assert.equal(result.state, 'blocked');
+  assert.match(result.reason ?? '', /Repeated failed action: read_file/);
+  assert.equal(server.requests.length, 2);
+  assert.equal(store.one<{n: number}>('SELECT count(*) AS n FROM actions').n, 1);
+  assert.equal(store.get('SELECT id FROM actions WHERE result IS NULL'), undefined);
+  assert.equal(store.get("SELECT id FROM work WHERE status='queued'"), undefined);
+});

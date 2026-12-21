@@ -48,6 +48,9 @@ test('active trial reports overdue queued wake and its reason; pause suppresses 
   assert.ok(result.alerts.includes('queue_overdue'));
   const paused = open(t, { mode: 'paused' }); work(paused, 'wake', 'queued', now - 90_000);
   assert.ok(!status(paused, now).alerts.includes('queue_overdue'));
+  paused.run("UPDATE operator SET mode='ready',changed=?", now);
+  assert.ok(!status(paused, now + 1000).alerts.includes('queue_overdue'));
+  assert.ok(status(paused, now + 60_001).alerts.includes('queue_overdue'));
 });
 
 test('stale running turn is surfaced', t => {

@@ -109,7 +109,8 @@ export function status(store: Store, now = Date.now()) {
   const alerts: string[] = [];
   if (storage.usedBytes >= storage.limitBytes * 0.85 || storage.freeBytes < 64 * 1024 * 1024) alerts.push('storage_low');
   if (active?.started && now > active.started + limits.turnMs + 30_000) alerts.push('turn_overdue');
-  if (!active && current.mode === 'ready' && next && trialActive && now - next.due > 60_000) alerts.push('queue_overdue');
+  if (!active && current.mode === 'ready' && next && trialActive &&
+      now - Math.max(next.due, current.changed) > 60_000) alerts.push('queue_overdue');
   if (next && trialEndsAt && !trialActive) alerts.push('trial_expired');
   if (last?.status === 'blocked' || last?.status === 'failed') alerts.push('work_' + last.status);
   if (used.unsettled && store.get(`SELECT id FROM charges WHERE settled=0

@@ -64,7 +64,12 @@ export function tool<S extends z.ZodObject>(
           store.run('INSERT INTO actions(work,name,digest,created) VALUES(?,?,?,?)', work.id, name, hash, Date.now());
           return undefined;
         });
-        if (previous) return previous;
+        if (previous) {
+          // Repeating the exact same failed operation can only replay this
+          // receipt. Park the loop before paying for another identical step.
+          if (previous.isError) throw new PolicyError('Repeated failed action: ' + name);
+          return previous;
+        }
         const record = (result: ToolResult) => {
           store.run('UPDATE actions SET result=? WHERE work=? AND name=? AND digest=?',
             JSON.stringify(result), work.id, name, hash);

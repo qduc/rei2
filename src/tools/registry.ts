@@ -28,6 +28,8 @@ export function tool<S extends z.ZodObject>(
 ): Tool {
   const { store, work } = ctx;
   const limits = store.config.limits;
+  const bounded = (output: string) => Buffer.byteLength(output) > limits.toolBytes
+    ? utf8Prefix(output, limits.toolBytes - 16) + '\n[truncated]' : output;
   const { $schema: _, ...inputSchema } = z.toJSONSchema(schema);
   return {
     spec: { name, description, inputSchema },
@@ -68,7 +70,8 @@ export function tool<S extends z.ZodObject>(
           // Repeating the exact same failed operation can only replay this
           // receipt. Park the loop before paying for another identical step.
           if (previous.isError) throw new PolicyError('Repeated failed action: ' + name);
-          return previous;
+          const replay = 'Cached result from this work item. No new observation or action occurred.\n' + previous.output;
+          return { ...previous, output: bounded(replay) };
         }
         const record = (result: ToolResult) => {
           store.run('UPDATE actions SET result=? WHERE work=? AND name=? AND digest=?',
@@ -85,9 +88,7 @@ export function tool<S extends z.ZodObject>(
               const id = saveEvidence(store, work.id, outcome.evidence);
               output = `Evidence #${id}\n` + output;
             }
-            const bounded = Buffer.byteLength(output) > limits.toolBytes
-              ? utf8Prefix(output, limits.toolBytes - 16) + '\n[truncated]' : output;
-            return record({ output: bounded, isError: false, ...(outcome.stop ? { stopAfterExecution: true } : {}) });
+            return record({ output: bounded(output), isError: false, ...(outcome.stop ? { stopAfterExecution: true } : {}) });
           });
         } catch (error) {
           if (error instanceof InputError) return record(fail(error.message));

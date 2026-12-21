@@ -59,7 +59,7 @@ export function researchTools(ctx: Context): Tool[] {
           return 'Candidate finding #' + row.lastInsertRowid;
         },
       })),
-    tool(ctx, 'schedule_wake', 'Schedule one follow-up after a delay in seconds. Give a specific reason and next question. Omit to sleep until new input.',
+    tool(ctx, 'schedule_wake', 'Queue one later follow-up without advancing time in the current turn. Give the delay in seconds, a reason and next question.',
       z.strictObject({ seconds: z.int().min(limits.minWakeSeconds).max(2_592_000),
         reason: z.string().trim().min(1).max(1000) }), async input => ({
         commit: () => {
@@ -72,7 +72,9 @@ export function researchTools(ctx: Context): Tool[] {
           const due = Date.now() + input.seconds * 1000;
           if (due >= Date.parse(store.config.trialEndsAt!)) throw new InputError('Wake outside the trial');
           enqueue(store, 'wake', input.reason, due, work);
-          return 'Next wake at ' + new Date(due).toISOString();
+          return 'Next wake at ' + new Date(due).toISOString() +
+            '. The current turn is still running now. Save any remaining progress and finish this turn. ' +
+            'The follow-up begins in a separate turn after the delay.';
         },
       })),
   );

@@ -23,7 +23,12 @@ function context(store: Store, work: Work) {
       instructions.push('Mission: ' + store.one<{text: string}>('SELECT text FROM missions WHERE id=?', work.mission).text);
     }
     instructions.push('You may pursue a useful next question with schedule_wake. A stated plan has no effect without a successful tool call. Without a wake you sleep until new input.');
-    instructions.push('Keep useful evidence. Cite evidence by ID. Current UTC time: ' + new Date().toISOString());
+    instructions.push('Keep useful evidence. Cite evidence by ID. Identical tool calls reuse a cached result within this work item.');
+    if (work.kind === 'wake') {
+      instructions.push('This is the scheduled wake due ' + new Date(work.due).toISOString() +
+        '. You can now take fresh observations. Prior reports describe earlier work.');
+    }
+    instructions.push('Current UTC time: ' + new Date().toISOString());
     // Small, bounded working context. Full evidence and earlier notes remain
     // independently addressable when the context window rolls over.
     const recent = store.all<Work>(`SELECT * FROM work WHERE mission IS ? AND status='completed'
@@ -31,7 +36,8 @@ function context(store: Store, work: Work) {
     for (const previous of recent.reverse()) {
       if (!previous.output) continue;
       history.push({ type: 'summary', id: ('previous-' + previous.id) as ItemId, replaces: [],
-        text: utf8Prefix(previous.prompt, 512) + '\n' + utf8Prefix(previous.output, 1536) });
+        text: 'Work #' + previous.id + ' finished ' + new Date(previous.finished!).toISOString() +
+          '\n' + utf8Prefix(previous.prompt, 512) + '\n' + utf8Prefix(previous.output, 1536) });
     }
   }
   if (work.attempts > 1) {

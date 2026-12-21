@@ -264,3 +264,30 @@ test('a diagnostic survives an event burst and applies only to the active versio
   assert.equal(reviewed.diagnostic, undefined);
   assert.deepEqual(reviewed.checks, []);
 });
+
+test('draft receipts distinguish preview from publication and identify the activatable version', async t => {
+  let store: Store;
+  const model = await provider((body, n) => {
+    if (!n) return call('publish_surface', {
+      title: 'Candidate', html: '<p>Preview</p>', events: [], draft: true,
+    }, 'preview');
+    if (n === 1) {
+      assert.equal(page(store, 1), undefined);
+      assert.equal(page(store, 1, 1)?.html, '<p>Preview</p>');
+      const receipt = body.messages.find(m => m.role === 'tool')?.content;
+      assert.match(receipt ?? '', /Draft #1.*unchanged.*activate_version.*version 1/);
+      return call('activate_version', { version: 1 }, 'activate');
+    }
+    throw new Error('unexpected model request');
+  });
+  t.after(() => model.close());
+  store = setup(t, model.url);
+  const owner = startWork(store, 'sample')!;
+  const id = saveEvidence(store, owner.id, { title: 'Demo', kind: 'file', source: {}, content: '7' });
+  finishWork(store, owner, 'completed', null, null);
+  store.transaction(() => requestSurface(store, id));
+  const result = await executeWork(store, startWork(store)!, AbortSignal.timeout(10_000));
+  assert.equal(result.state, 'completed');
+  assert.equal(page(store, id)?.id, 1);
+  assert.equal(model.requests.length, 2);
+});

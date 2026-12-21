@@ -3,9 +3,11 @@ import test from "node:test";
 import { answer, call, provider } from "./helpers/provider.ts";
 
 test("provider serves queued responses and closes a stalled request", async () => {
+  const received = Promise.withResolvers<void>();
   const fixture = await provider((_body, index) => {
     if (index === 0) return answer("hello");
     if (index === 1) return call("lookup", { key: "value" }, "call_2");
+    received.resolve();
     return new Promise<never>(() => {});
   });
 
@@ -37,9 +39,10 @@ test("provider serves queued responses and closes a stalled request", async () =
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ model: "fixture", messages: [] }),
     });
-    await new Promise<void>((resolve) => setTimeout(resolve, 20));
+    await Promise.race([received.promise, stalled.then(() => assert.fail('Expected a stalled request'))]);
+    const rejected = assert.rejects(stalled);
     await fixture.close();
-    await assert.rejects(stalled);
+    await rejected;
     assert.equal(fixture.requests.length, 3);
   } finally {
     await fixture.close();

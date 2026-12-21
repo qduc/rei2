@@ -19,6 +19,7 @@ The demonstrations used synthetic records and disposable infrastructure. Real in
 
 ### Recovery checks
 
+- A [metered HTTPS fixture](../tests/metered.test.ts) checked the CLI against a loopback provider with a temporary trusted certificate. The provider saw a committed reservation of 10,240 microdollars before returning usage worth 30. A second process could not fit another full reservation and made no request. These prices are synthetic.
 - The [pre-dispatch crash](../tests/predispatch.test.ts) killed the worker after it reserved a metered request. On restart that same item retained the full reservation and could not spend its one-call allowance again.
 - The [write tests](../tests/write-fault.test.ts) forced SQLite to return `SQLITE_FULL` at reservation and rejected writes at four transaction boundaries. A failed reservation sent no request. A failed receipt left the action blocked for inspection.
 - In a [persistent 503 outage](../tests/outage.test.ts), the worker scheduled a delayed retry and parked the item after the second failure. Both attempts remained charged at the upper bound across restarts.

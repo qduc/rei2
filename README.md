@@ -10,7 +10,7 @@ Rei2 is a single-operator research agent. It can choose a follow-up question, sl
 
 ## Try the worker
 
-Use Linux, Node 24.15 or later in the 24.x series, and npm. The default checks use disposable data and scripted providers. They require no model key.
+Use Linux, Node 24.15 or later in the 24.x series, npm and OpenSSL. The default checks use disposable data and scripted providers. They require no model key.
 
 ```sh
 npm ci --ignore-scripts

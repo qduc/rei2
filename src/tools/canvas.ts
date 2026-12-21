@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { InputError } from '../errors.ts';
-import { evidence } from '../state/evidence.ts';
-import { browserIssue, bundle, page, publish, recentFeedback, requestSurface, requireSurface, setActive, versions } from '../state/surfaces.ts';
+import { browserIssue, bundle, canvasInput, page, publish, recentFeedback, requestSurface, requireSurface, setActive, versions } from '../state/surfaces.ts';
 import { tool, type Context } from './registry.ts';
 
 export function designTool(ctx: Context) {
@@ -53,7 +52,7 @@ export function canvasTurn(ctx: Context) {
   const { store, work } = ctx;
   const surface = Number(work.prompt);
   requireSurface(store, surface);
-  const data = evidence(store, surface);
+  const data = canvasInput(store, surface, work.parent !== null);
   const active = page(store, surface);
   const instructions = [
     'You are Rei2. Present the supplied data on your own private website.',
@@ -88,7 +87,7 @@ export function canvasTurn(ctx: Context) {
     checks.push('The document uses Math.random(). Check repeated interactions. Restore observed values from the source. Reserve randomness for clearly labelled simulations.');
   }
   const prompt = JSON.stringify({
-    data: data.content, currentPage: active?.html, activeVersion: active?.id,
+    data, currentPage: active?.html, activeVersion: active?.id,
     declaredEvents: active && JSON.parse(active.events), diagnostic, checks,
     versions: versions(store, surface, 10), interactions,
     task: !active ? 'Design and publish an interactive visualization of these data with working inline JavaScript.' :

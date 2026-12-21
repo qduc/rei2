@@ -70,17 +70,23 @@ export function requireSurface(store: Store, surface: number) {
   if (!row?.enabled || !store.config.http?.frameOrigin) throw new InputError('Surface unavailable');
 }
 
-// An operator may explicitly clear one snapshot. Autonomous publication can
-// only originate from the exact, pre-authorized relative filenames.
-export function requestSurface(store: Store, source: number, parent?: Work) {
+// Recheck the original clearance when the design starts. The process may
+// have restarted with narrower grants since the request was queued.
+export function canvasInput(store: Store, source: number, automatic: boolean) {
   const data = evidence(store, source);
   const config = store.config.http;
   if (!config?.frameOrigin) throw new InputError('No canvas host');
-  if (parent && (data.kind !== 'file' || data.source.canvasCleared !== true ||
+  if (automatic && (data.kind !== 'file' || data.source.canvasCleared !== true ||
       !store.config.readRoot || !config.canvasFiles.includes(String(data.source.path)))) {
     throw new InputError('Evidence is not cleared for an executable surface');
   }
   if (Buffer.byteLength(data.content) > 32_000) throw new InputError('Select a smaller input for the canvas');
+  return data.content;
+}
+
+// An operator may explicitly clear one snapshot.
+export function requestSurface(store: Store, source: number, parent?: Work) {
+  canvasInput(store, source, !!parent);
   store.run('INSERT OR IGNORE INTO surfaces(id) VALUES(?)', source);
   requireSurface(store, source);
   const queued = store.get<{id: number}>(`SELECT id FROM work WHERE kind='surface' AND prompt=?

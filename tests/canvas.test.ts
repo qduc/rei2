@@ -132,6 +132,42 @@ test('general work cannot request a canvas for a note or uncleared file', async 
   assert.equal(store.one<{ n: number }>("SELECT count(*) AS n FROM work WHERE kind='surface'").n, 0);
 });
 
+test('queued model canvas rechecks clearance after restart; local selection uses its retained snapshot', async t => {
+  const server = await provider((_body, index) => {
+    if (index === 0) return call('read_file', { path: 'public.txt' }, 'read-public');
+    if (index === 1) return call('request_surface', { evidenceId: 1 }, 'request-canvas');
+    if (index === 2) return answer('Queued the page design.');
+    return call('publish_surface', { title: 'Public data', html: '<p>PUBLIC ROWS</p>', events: [] }, 'publish');
+  });
+  t.after(() => server.close());
+  const store = setup(t, server.url);
+  command(store, 'local', { type: 'mission', text: 'Read public data and design a page.' }, 'mission-restart-canvas');
+  const researchWork = startWork(store)!;
+  assert.equal((await executeWork(store, researchWork, new AbortController().signal)).state, 'completed');
+  assert.equal(store.one<{ n: number }>("SELECT count(*) AS n FROM work WHERE kind='surface' AND status='queued'").n, 1);
+  const config = configSchema.parse({ ...store.config, http: { ...store.config.http!, canvasFiles: [] } });
+  store.close();
+
+  const reopened = new Store(config);
+  t.after(() => reopened.close());
+  reopened.acquireWorker();
+  const queued = startWork(reopened)!;
+  const requestCount = server.requests.length;
+  const chargeCount = reopened.one<{ n: number }>('SELECT count(*) AS n FROM charges').n;
+  const blocked = await executeWork(reopened, queued, new AbortController().signal);
+  assert.equal(blocked.state, 'blocked');
+  assert.match(getWork(reopened, queued.id)?.reason ?? '', /not cleared/);
+  assert.equal(server.requests.length, requestCount);
+  assert.equal(reopened.one<{ n: number }>('SELECT count(*) AS n FROM charges').n, chargeCount);
+  assert.equal(versions(reopened, 1).length, 0);
+
+  requestSurface(reopened, 1);
+  const local = startWork(reopened)!;
+  assert.equal((await executeWork(reopened, local, new AbortController().signal)).state, 'completed');
+  assert.equal(server.requests.length, requestCount + 1);
+  assert.equal(versions(reopened, 1).length, 1);
+});
+
 test('targeted edits require unique literal matches, preserve dollar signs and cap the result', () => {
   assert.throws(() => editDocument('XX', [{ before: 'X', after: 'Y' }]), /match exactly once/);
   assert.throws(() => editDocument('X', [{ before: 'missing', after: 'Y' }]), /match exactly once/);

@@ -1,6 +1,6 @@
 # Operating Rei2
 
-Use `sudo rei2` on the installed host. From a checkout, use `REI_CONFIG=/absolute/config.json node dist/cli.js` instead, with the same service identity and a private state directory. All CLI responses are JSON. Status and work records contain private information. Keep them out of public logs.
+Use `sudo rei2` on the installed host. From a checkout, use `REI_CONFIG=/absolute/config.json node dist/cli.js` instead, with the same service identity and a private state directory. The CLI emits JSON. The backup wrapper also prints the archive checksum. Status and work records contain private information. Keep them out of public logs.
 
 ## Stop and inspect
 
@@ -72,7 +72,7 @@ Deliver the replacement through a secure channel and verify the previous key get
 
 The primary origin serves a private viewer. Sign in with the `viewer` credential, never the MCP key. The session is host-only, HttpOnly and SameSite Strict, uses Secure cookies on HTTPS, and expires after 12 hours. The frame site receives a static bootstrap. It has no access to login cookies by design.
 
-The model can request an executable page from an approved file snapshot only when its exact relative path was authorized at read time and remains authorized at request time. A local operator may clear one non-sensitive evidence record explicitly. The entire content of that record is supplied to the design turn. Only approve data safe to disclose even if the generated script misbehaves.
+For an automatic design request, the exact relative filename needs clearance when Rei2 reads it, when it requests a page and when the queued design starts. Removing the grant blocks pending automatic requests. Use `disable` to revoke a page that already exists, including feedback-driven revisions. A local operator may clear one non-sensitive evidence record explicitly. The entire content of that record is supplied to the design turn. Only approve data safe to disclose even if the generated script misbehaves.
 
 ```sh
 sudo rei2 evidence 3
@@ -85,7 +85,7 @@ The surface ID equals the evidence ID. `pages 3` lists its active version, retai
 
 Rei2 chooses its presentation within one self-contained HTML document of at most 64,000 bytes. The design context gets the cleared source, the current page, recent version metadata and recent feedback. It has only publication and version controls. Inline scripts can call `window.rei2.emit('choice', 2)` with a declared event name and a finite number or boolean. The browser forwards at most one such event within a second of a trusted click, input, change, keydown or pointer release. This suppresses automatic emissions on load. It cannot prove what the visitor intended. Authentication, version checks, rate limits, event IDs and wake coalescing are enforced outside the page. Browser diagnostics report a fixed error class and line number, a count of collapsed elements or the number of pixels that overflow the viewport. Raw exception messages stay inside the frame. They help identify broken pages but cannot certify content.
 
-The iframe has an opaque origin, no same-origin privileges, no top-level navigation and a restrictive content security policy. A script can still navigate its own frame, misrepresent data, consume browser resources or attempt to trick a viewer. Keep the sites separate. Never type secrets into a generated page. Carefully review every file grant. Revoke a published surface with `disable` even if the file has since been removed from the allowlist.
+The iframe has an opaque origin, no same-origin privileges, no top-level navigation and a restrictive content security policy. A script can still navigate its own frame, misrepresent data, consume browser resources or attempt to trick a viewer. Keep the sites separate. Never type secrets into a generated page. Carefully review every file grant.
 
 ## Alerts, failures and accounting
 

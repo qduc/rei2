@@ -32,6 +32,19 @@ The demonstrations used synthetic records and disposable infrastructure. Real in
 - A cold boot showed that the rootless Docker socket could appear before the engine accepted jobs. The optional [startup probe](../deploy/preflight.conf) tests a real job. CI removed the SSH host pin, confirmed startup failed with one paused item and zero model calls, then restored the pin and completed a calculation under systemd.
 - Revoking a canvas file clearance while work is queued now [blocks that design](../tests/canvas.test.ts) on restart before any new model call. Explicit local approval of the retained snapshot still works.
 
+### Upgrade and recovery rehearsal
+
+A separate Ubuntu 24.04.5 VM used a scripted provider to put failures at known points.
+
+1. [Release 27c4aa0](https://github.com/qduc/rei2/commit/27c4aa032eaa05706690fb4693cb00f1282ab4e6) read `41` and committed one wake eight minutes ahead. With the operator paused and the service stopped, the installer upgraded to [802fb78](https://github.com/qduc/rei2/commit/802fb78bb1883d0f880effdd118af02a2ae400c0). Configuration, credentials and SSH pins were unchanged.
+2. The VM rebooted with the startup probe enabled. The same wake ID and due time survived. It started 293 ms after its deadline, captured `83` and computed `166` from the sealed second observation using forced SSH and rootless Docker.
+3. The worker received SIGKILL while the next provider request was outstanding. Systemd restarted the service once. A repeat of the calculation reused its receipt. The database contained one experiment, three observations and one candidate finding. Health reported `unsettled_usage` until the operator stopped the unit and reconciled the synthetic receipt. Nine requests accounted for 980 tokens.
+4. The guest received only an age public recipient. Its encrypted backup was copied out, checked against the guest checksum and decrypted outside the guest. A clean restore kept dispatch stopped. Twelve tables matched the original, including all 27 events, nine charges, the reconciliation, five action receipts and all evidence. A read-only MCP connection retrieved the finding and verified each source digest. This exercised the transfer and restore procedure. The target's independent backup storage still needs a live check.
+
+### Assistant control rehearsal
+
+Claude Code with a local Qwen3 backend submitted an instruction over HTTPS while the gateway was paused. The returned ID was 1. After a gateway restart the official MCP client replayed the same request and received the original receipt. A conflicting payload was rejected. The queue held one item with zero model calls. Resuming made one call. A fresh read-only Claude Code connection retrieved the completed answer, `37 plus 18 is 55.` The old read key returned 401 after rotation and the new key could read the result.
+
 ### Interactive page trial
 
 A local Qwen3-8B model chose the layout, colors, controls and HTML for five synthetic timings. Chromium visited the private page through Caddy over HTTPS. The model used browser feedback to repair a collapsed chart and an out-of-scope JavaScript variable. The toggle initially replaced observations with random heights. The corrected version restored all five measured proportions.

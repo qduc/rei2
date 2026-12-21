@@ -1,7 +1,10 @@
 import { z } from 'zod';
 import { readBytes } from './bytes.ts';
-import { loadConfig } from './config.ts';
+import { credential, loadConfig } from './config.ts';
 import { InputError, safeMessage } from './errors.ts';
+import { restore, snapshot, verify } from './state/backup.ts';
+import { runJob } from './tools/jobs.ts';
+import { loadKeys } from './web/auth.ts';
 import { Store } from './state/db.ts';
 import { evidence, findings, listEvidence } from './state/evidence.ts';
 import { pages, requestSurface, setActive } from './state/surfaces.ts';
@@ -21,10 +24,14 @@ async function input() {
 async function main() {
   const [action, arg] = process.argv.slice(2);
   if (!action || action === '--help') {
-    print({ commands: ['once', 'serve', 'status', 'mission', 'message', 'pause', 'resume', 'stop', 'work', 'evidence', 'findings', 'share', 'pages', 'activate', 'withdraw', 'disable'] });
+    print({ commands: ['once', 'serve', 'status', 'mission', 'message', 'pause', 'resume', 'stop', 'work', 'evidence', 'findings', 'share', 'pages', 'activate', 'withdraw', 'disable', 'snapshot', 'restore', 'doctor'] });
     return;
   }
   const config = loadConfig();
+  if (action === 'restore') {
+    print(await restore(config, z.string().min(1).parse(arg)));
+    return;
+  }
   const store = new Store(config);
   const stop = new AbortController();
   process.on('SIGINT', () => stop.abort());
@@ -71,6 +78,23 @@ async function main() {
           }
         });
         print({ action, id });
+        break;
+      }
+      case 'snapshot': print(await snapshot(store, z.string().min(1).parse(arg))); break;
+      case 'doctor': {
+        const integrity = verify(store.db);
+        store.ensureCapacity();
+        if (config.http) {
+          const keys = loadKeys();
+          if (config.http.frameOrigin && !keys.viewer) throw new InputError('Missing viewer key');
+        }
+        if (config.model.pricing.kind === 'metered' && !credential('model')) throw new InputError('Missing model key');
+        if (config.execution) {
+          const result = await runJob(config.execution, 'printf rei2-ok', stop.signal);
+          if (result.exitCode !== 0 || result.stdout !== 'rei2-ok') throw new InputError('Failed execution probe');
+        }
+        print({ ...integrity, execution: config.execution?.kind ?? 'disabled',
+          http: !!config.http, canvas: !!config.http?.frameOrigin, inferenceTested: false });
         break;
       }
       case 'status': print(status(store)); break;

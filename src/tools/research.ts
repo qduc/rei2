@@ -54,10 +54,9 @@ export function researchTools(ctx: Context): Tool[] {
       z.strictObject({ title, text: z.string().min(1).max(12_000) }), async input => ({
         output: 'Note saved', evidence: { kind: 'note', title: input.title, content: input.text, source: { author: 'agent' } },
       })),
-    tool(ctx, 'find_evidence', 'List recent evidence or search by text. Use before for older IDs.',
-      z.strictObject({ query: z.string().max(200).optional(), before: id.optional() }), async input => ({
-        output: JSON.stringify(listEvidence(store, input.query, input.before)),
-      })),
+    tool(ctx, 'find_evidence', 'List recent evidence or search by text. Continue with offset=nextOffset. Pass the last ID as before for older results.',
+      z.strictObject({ query: z.string().max(200).optional(), before: id.optional(), offset }), async input =>
+        fragment('Evidence list', JSON.stringify(listEvidence(store, input.query, input.before)), limits.toolBytes, input.offset)),
     tool(ctx, 'read_evidence', 'Read a retained observation by ID. Set part to source for provenance and experiment code. Continue with offset=nextOffset.',
       z.strictObject({ id, part: z.enum(['content', 'source']).optional(), offset }), async input => {
         const { kind, id, content, ...metadata } = evidence(store, input.id);

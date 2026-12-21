@@ -6,7 +6,7 @@ import test from 'node:test';
 import type { ToolContext, ToolResult } from '@qduc/agent-core';
 import { configSchema } from '../src/config.ts';
 import { Store } from '../src/state/db.ts';
-import { saveEvidence } from '../src/state/evidence.ts';
+import { listEvidence, saveEvidence } from '../src/state/evidence.ts';
 import { command, finishWork, startWork } from '../src/state/work.ts';
 import { researchTools } from '../src/tools/research.ts';
 
@@ -31,7 +31,10 @@ test('recall tools paginate UTF-8 evidence and findings within the byte limit', 
   const evidenceId = saveEvidence(store, oldWork.id, {
     kind: 'experiment', title: 'Trial', source: { script, target: 'docker' }, content,
   });
-  store.run("UPDATE work SET status='completed', finished=? WHERE id=?", Date.now(), oldWork.id);
+  const noteId = saveEvidence(store, oldWork.id, {
+    kind: 'note', title: 'Trial ' + '📔'.repeat(70), source: { author: 'agent' }, content: 'Short note',
+  });
+  finishWork(store, oldWork, 'completed', null, null);
   store.run('INSERT INTO findings(work,claim,caveats,sources,created) VALUES(?,?,?,?,?)',
     oldWork.id, 'Older candidate', 'Older caveat', JSON.stringify([evidenceId]), Date.now());
   store.run('INSERT INTO findings(work,claim,caveats,sources,created) VALUES(?,?,?,?,?)',
@@ -48,7 +51,7 @@ test('recall tools paginate UTF-8 evidence and findings within the byte limit', 
   assert.ok(readEvidence);
   assert.ok(listFindings);
 
-  async function readPages(name: 'read_evidence' | 'list_findings', initial: Record<string, unknown>) {
+  async function readPages(name: 'read_evidence' | 'list_findings' | 'find_evidence', initial: Record<string, unknown>) {
     const tool = byName.get(name);
     assert.ok(tool);
     let input = initial;
@@ -81,6 +84,10 @@ test('recall tools paginate UTF-8 evidence and findings within the byte limit', 
   assert.deepEqual(sourceRecord.source, { script, target: 'docker' });
   const contentText = await readPages('read_evidence', { id: evidenceId });
   assert.equal(contentText, content);
+  const recent = await readPages('find_evidence', { query: 'trial' });
+  assert.deepEqual(JSON.parse(recent), listEvidence(store, 'trial').map(row => ({ ...row })));
+  const earlier = await readPages('find_evidence', { query: 'trial', before: noteId });
+  assert.deepEqual(JSON.parse(earlier).map((row: { id: number }) => row.id), [evidenceId]);
   const findingsJson = await readPages('list_findings', {});
   assert.deepEqual(JSON.parse(findingsJson).map((row: { claim: string }) => row.claim),
     ['Newer candidate', 'Older candidate']);
@@ -93,5 +100,6 @@ test('recall tools paginate UTF-8 evidence and findings within the byte limit', 
   assert.equal(once.kind, 'once');
   const onceNames = researchTools({ store, work: once, fault: () => {} }).map(item => item.spec.name);
   assert.ok(!onceNames.includes('read_evidence'));
+  assert.ok(!onceNames.includes('find_evidence'));
   assert.ok(!onceNames.includes('list_findings'));
 });

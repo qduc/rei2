@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { request as httpRequest, type IncomingMessage } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import { ModelFailure, type Item, type ItemId, type Model, type ModelEvent, type ToolCallId, type Usage } from '@qduc/agent-core';
 import { z } from 'zod';
 import { readBytes } from '../bytes.ts';
@@ -59,6 +61,23 @@ function outputItems(choice: z.infer<typeof responseSchema>['choices'][number]):
   return result;
 }
 
+// Use one connection with the configured deadline. A buffered local model
+// can take longer than fetch's implicit five-minute response-header timeout.
+function post(url: string, key: string | undefined, body: string, signal: AbortSignal): Promise<IncomingMessage> {
+  const request = new URL(url).protocol === 'https:' ? httpsRequest : httpRequest;
+  return new Promise((accept, reject) => {
+    const outgoing = request(url, {
+      method: 'POST', signal, agent: false,
+      headers: {
+        'content-type': 'application/json', 'content-length': Buffer.byteLength(body),
+        'accept-encoding': 'identity', ...(key ? { authorization: 'Bearer ' + key } : {}),
+      },
+    }, accept);
+    outgoing.on('error', reject);
+    outgoing.end(body);
+  });
+}
+
 // A single transport attempt per stream. The upstream driver owns retries and
 // compaction. Buffering one bounded completion avoids executing partial JSON.
 export function createModel(config: Config, key: string | undefined, reserve: Reserve): Model {
@@ -84,19 +103,16 @@ export function createModel(config: Config, key: string | undefined, reserve: Re
       let json: unknown;
       try {
         onDispatched?.();
-        const response = await fetch(model.url, {
-          method: 'POST', body, redirect: 'error', signal: AbortSignal.any([signal, timeout]),
-          headers: { 'content-type': 'application/json', ...(key ? { authorization: 'Bearer ' + key } : {}) },
-        });
-        if (!response.ok || !response.body) {
-          await response.body?.cancel();
-          const status = response.status;
+        const response = await post(model.url, key, body, AbortSignal.any([signal, timeout]));
+        const status = response.statusCode ?? 0;
+        if (status !== 200) {
+          response.destroy();
           throw new ModelFailure({
             kind: status === 401 || status === 403 ? 'authentication' : status === 429 ? 'rate_limit' : 'provider',
             message: 'Model HTTP ' + status, retryable: status === 429 || status >= 500,
           });
         }
-        const data = await readBytes(response.body, 1_048_576);
+        const data = await readBytes(response, 1_048_576);
         try { json = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data)); }
         catch { badResponse(); }
       } catch (error) {

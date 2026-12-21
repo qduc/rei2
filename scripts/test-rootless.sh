@@ -33,6 +33,13 @@ as_runner() {
     XDG_RUNTIME_DIR="$runtime" DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/bus" "$@"
 }
 cd /opt/rei2/current
+# Hosted images can export the CI account's XDG paths to new user managers.
+# Pin this daemon to the service user's own private runtime and bus.
+as_runner test -w "$runtime"
+dropin="$home/.config/systemd/user/docker.service.d"
+as_runner mkdir -p "$dropin"
+printf '[Service]\nEnvironment=HOME=%s XDG_RUNTIME_DIR=%s DBUS_SESSION_BUS_ADDRESS=unix:path=%s/bus\n' \
+  "$home" "$runtime" "$runtime" | as_runner tee "$dropin/identity.conf" >/dev/null
 if ! as_runner dockerd-rootless-setuptool.sh install; then
   sudo journalctl --no-pager -n 60 "_UID=$uid"
   exit 1

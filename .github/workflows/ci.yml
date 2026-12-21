@@ -29,3 +29,7 @@ jobs:
         run: |
           sudo mkdir -p /run/sshd
           npm run test:ssh
+      - name: Install the release and restart the hardened service
+        run: |
+          npm run package
+          bash scripts/test-install.sh

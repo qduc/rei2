@@ -104,11 +104,13 @@ For these illustrative prices the worker reserves 28,672 microdollars and 19,456
 
 | Optional grant | How to authorize it |
 | --- | --- |
-| Local input | Set `readRoot` to an existing dedicated, read-only directory outside credentials, config and state. Use ordinary single-link UTF-8 files. Assume their contents can reach the model. |
+| Local input | Set `readRoot` to an existing dedicated, read-only directory outside credentials, config and state. Use ordinary single-link UTF-8 files no larger than `limits.toolBytes` (16,384 bytes by default). Assume their contents can reach the model. |
 | HTTPS research | Set `fetchHosts` to exact approved DNS names. All paths and query strings at a permitted host can be requests. Consider what an untrusted source could persuade the model to send there. The reader connects to verified public IP addresses directly and has no proxy fallback. |
 | Execution | Configure a dedicated [isolated runner](runner.md). Consider `allowEvidence` separately. Run doctor after each host, socket or image change. |
 | Canvas | List only explicitly non-sensitive relative paths in `http.canvasFiles` before capture, or approve a particular evidence ID with `share`. Read the [browser boundary](operations.md#private-pages) first. |
 | MCP | Give a chosen client only its [read credential](operations.md#assistant-access). Issue a distinct control credential after review. |
+
+Revoking a read grant prevents new reads. The database still contains prior evidence and records, which later research and authenticated assistants can retrieve. Use a separate state directory when changing who may see that material. When switching providers, also replace or empty the `model` key file before starting the service.
 
 ## 5. Rehearse before authorizing research
 

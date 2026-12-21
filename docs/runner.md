@@ -111,7 +111,7 @@ sudo systemctl daemon-reload
 sudo systemctl show -p ExecStartPre rei2.service
 ```
 
-A failed check leaves the worker and HTTP gateway offline. Systemd retries within the unit's start limits. Use the local CLI and journal to inspect failures. After fixing the cause, run `sudo rei2 doctor` and `sudo systemctl reset-failed rei2.service` before restarting. Review the copied drop-in on upgrades. Omit it if the gateway must remain available when an optional runner is down. In that case, a job with an uncertain outcome may block for operator review.
+A failed check leaves the worker and HTTP gateway offline. Systemd retries within the unit's start limits. Use the local CLI and journal to inspect failures. After fixing the cause, run `sudo rei2 doctor`. If systemd still marks the unit failed, clear the failure with `sudo systemctl reset-failed rei2.service` before restarting. Review the copied drop-in on upgrades. Omit it if the gateway must remain available when an optional runner is down. In that case, a job with an uncertain outcome may block for operator review.
 
 ## Verify the grant
 

@@ -83,6 +83,8 @@ The service account must be able to reach the dedicated rootless socket. Never a
 
 The [Ubuntu 24.04 rehearsal](../scripts/test-rootless.sh) uses matched Docker Engine, CLI and rootless extras 29.9.3 with containerd 2.4.3 on amd64. Use the [official installation guide](https://docs.docker.com/engine/security/rootless/) and patched, compatible packages for the target host. Mixing the hosted runner's 28.x daemon with the 29.x rootless helper failed at startup or AppArmor setup. Keep host security policy enabled.
 
+On a minimal Ubuntu image the rootless installer may report a missing `nf_tables` module even with a dedicated, offline daemon. With the `iptables-nft` backend, check `modinfo nf_tables` and have the host administrator load it with `sudo modprobe nf_tables` if required. Confirm OverlayFS support with `grep overlay /proc/filesystems` or `modinfo overlay`. The official setup script expects the Docker CLI beside the rootless tools, normally at `/usr/bin/docker`. A CLI installed only in a custom PATH can leave the daemon running without completing setup.
+
 Give the dedicated account subordinate UID and GID ranges and a user systemd manager that runs after logout and at boot. Use `loginctl enable-linger` for that account. Check controller delegation on its specific `user@UID.service`. The rehearsal sets `Delegate=cpu cpuset io memory pids` on that unit only. Check the daemon's `HOME`, runtime directory, D-Bus and XDG paths belong to this user. Do not inherit an administrator's environment.
 
 The dedicated test engine has no bridge, port publishing or IP forwarding. The following daemon options are for this single-purpose engine in its own user namespace. Preserve the host firewall and any other Docker daemon's configuration.

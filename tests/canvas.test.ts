@@ -221,6 +221,22 @@ test('targeted edits require unique literal matches, preserve dollar signs and c
   assert.throws(() => editDocument('x', [{ before: 'x', after: 'é'.repeat(33_000) }]), /too large/);
 });
 
+test('a near miss for a JavaScript style edit stays bounded and offers the actual property', () => {
+  const actual = 'el.style.left = `${barX(i)}px`;';
+  const html = `<script>${actual}\n${' '.repeat(350)}DISTANT_TEXT</script>`;
+  const edits = [{ before: 'left: ${barX(i)}px;', after: 'left: 20px;' }];
+  assert.throws(() => editDocument(html, edits), error => {
+    const message = String(error);
+    assert.match(message, /No match/);
+    assert.match(message, /publish_surface/);
+    assert.match(message, /\.style\.left/);
+    assert.ok(!message.includes('DISTANT_TEXT'));
+    return true;
+  });
+  assert.throws(() => editDocument(actual + actual, edits), error =>
+    /No match/.test(String(error)) && !String(error).includes('.style.left'));
+});
+
 test('operator version selection cancels only that surface work and keeps history', t => {
   const store = setup(t, 'http://127.0.0.1:1');
   const owner = startWork(store, 'seed')!;
@@ -368,6 +384,42 @@ test('diagnostics coalesce, survive event bursts and remain deduplicated per ver
   const reviewed = JSON.parse(server.requests[2].messages.at(-1)!.content!);
   assert.deepEqual(reviewed.diagnostics, []);
   assert.deepEqual(reviewed.checks, []);
+});
+
+test('feedback checks combine multiple event filters and positioned layout, then reset for a clean version', async t => {
+  const server = await provider(() => answer('No further change.'));
+  t.after(() => server.close());
+  const store = setup(t, server.url);
+  const owner = startWork(store, 'sample')!;
+  const source = saveEvidence(store, owner.id, { title: 'sample', content: 'count=7', kind: 'file', source: {} });
+  finishWork(store, owner, 'completed', null, null);
+  const publishVersion = (html: string, events: string[]) => {
+    requestSurface(store, source);
+    const work = startWork(store)!;
+    const version = publish(store, work, { title: 'Filters', html, events });
+    finishWork(store, work, 'completed', null, null);
+    return version;
+  };
+  const controls = `<button onclick="rei2.emit('region',2)">Region</button>
+    <button onclick="rei2.emit('measure',7)">Measure</button>`;
+  const version = publishVersion('<div style="position:absolute">Results</div>' + controls, ['region', 'measure']);
+  assert.equal(interact(store, source, { id: randomUUID(), version, name: 'region', value: 2 }).accepted, true);
+  assert.equal(interact(store, source, { id: randomUUID(), version, name: 'measure', value: 7 }).accepted, true);
+  store.run("UPDATE work SET due=0 WHERE kind='feedback'");
+  assert.equal((await executeWork(store, startWork(store)!, AbortSignal.timeout(10_000))).state, 'completed');
+  const prompt = JSON.parse(server.requests[0]!.messages.at(-1)!.content!);
+  assert.deepEqual(prompt.declaredEvents, ['region', 'measure']);
+  assert.deepEqual(prompt.interactions.map((event: {name: string}) => event.name), ['region', 'measure']);
+  assert.match(prompt.checks.join(' '), /filter/i);
+  assert.match(prompt.checks.join(' '), /position/i);
+  assert.match(prompt.task, /unchanged|improve/i);
+
+  const cleanVersion = publishVersion('<p>Plain result</p>' + controls, ['region', 'measure']);
+  assert.equal(interact(store, source, { id: randomUUID(), version: cleanVersion, name: 'region', value: 1 }).accepted, true);
+  store.run("UPDATE work SET due=0 WHERE kind='feedback'");
+  assert.equal((await executeWork(store, startWork(store)!, AbortSignal.timeout(10_000))).state, 'completed');
+  const cleanPrompt = JSON.parse(server.requests[1]!.messages.at(-1)!.content!);
+  assert.deepEqual(cleanPrompt.checks, []);
 });
 
 test('draft receipts distinguish preview from publication and identify the activatable version', async t => {

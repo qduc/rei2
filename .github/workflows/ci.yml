@@ -30,12 +30,24 @@ jobs:
         run: |
           sudo mkdir -p /run/sshd
           npm run test:ssh
+      - name: Compare a public source with its known content digest
+        if: github.event_name == 'push' && github.repository == 'qduc/rei2' && github.event.repository.private == false
+        run: npm run test:fetch
+
+  deployment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
       - name: Install the release and restart the hardened service
         run: |
           npm run package
           bash scripts/test-install.sh
       - name: Exercise the release runner under a dedicated rootless engine
         run: bash scripts/test-rootless.sh
-      - name: Compare a public source with its known content digest
-        if: github.event_name == 'push' && github.repository == 'qduc/rei2' && github.event.repository.private == false
-        run: npm run test:fetch

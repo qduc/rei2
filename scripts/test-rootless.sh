@@ -33,7 +33,10 @@ as_runner() {
     XDG_RUNTIME_DIR="$runtime" DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/bus" "$@"
 }
 cd /opt/rei2/current
-as_runner dockerd-rootless-setuptool.sh install
+if ! as_runner dockerd-rootless-setuptool.sh install; then
+  sudo journalctl --no-pager -n 60 "_UID=$uid"
+  exit 1
+fi
 socket="$runtime/docker.sock"
 engine() {
   as_runner docker --host="unix://$socket" "$@"

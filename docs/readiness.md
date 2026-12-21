@@ -42,6 +42,12 @@ A separate Ubuntu 24.04.5 VM used a scripted provider to put failures at known p
 3. The worker received SIGKILL while the next provider request was outstanding. Systemd restarted the service once. A repeat of the calculation reused its receipt. The database contained one experiment, three observations and one candidate finding. Health reported `unsettled_usage` until the operator stopped the unit and reconciled the synthetic receipt. Nine requests accounted for 980 tokens.
 4. The guest received only an age public recipient. Its encrypted backup was copied out, checked against the guest checksum and decrypted outside the guest. A clean restore kept dispatch stopped. Twelve tables matched the original, including all 27 events, nine charges, the reconciliation, five action receipts and all evidence. A read-only MCP connection retrieved the finding and verified each source digest. This exercised the transfer and restore procedure. The target's independent backup storage still needs a live check.
 
+### Compatible release rollback
+
+In a separate Ubuntu VM, [716e534](https://github.com/qduc/rei2/commit/716e534e66005fd6c48029aef9812bb830ef6dd3) captured a three-row UTF-8 CSV with a byte order mark, non-ASCII names and CRLF line endings. A scripted provider requested a Python sum over the sealed file. The result was `165`. While paused, a second instruction was queued and a verified snapshot was taken.
+
+The operator stopped the unit, reinstalled 27c4aa0 from the retained release directory and started it while paused. The same procedure returned the service to 716e534. Both versions passed their SSH probe, matched the stored file and experiment digests, returned the same two source IDs and preserved all four settled requests. The pending item still had zero attempts. The configuration and key checksums matched and the CLI and systemd unit matched the selected release each time. These two versions use the same SQLite schema. An incompatible downgrade still needs its matching backup.
+
 ### Assistant control rehearsal
 
 Claude Code with a local Qwen3 backend submitted an instruction over HTTPS while the gateway was paused. The returned ID was 1. After a gateway restart the official MCP client replayed the same request and received the original receipt. A conflicting payload was rejected. The queue held one item with zero model calls. Resuming made one call. A fresh read-only Claude Code connection retrieved the completed answer, `37 plus 18 is 55.` The old read key returned 401 after rotation and the new key could read the result.

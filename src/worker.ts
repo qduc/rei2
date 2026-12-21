@@ -8,6 +8,7 @@ import { createModel } from './runtime/model.ts';
 import type { Store } from './state/db.ts';
 import { reserveAttempt, spend } from './state/ledger.ts';
 import { finishWork, operator, recover, startWork, type Work } from './state/work.ts';
+import { canvasTurn } from './tools/canvas.ts';
 import { researchTools } from './tools/research.ts';
 
 function context(store: Store, work: Work) {
@@ -84,9 +85,11 @@ export async function executeWork(store: Store, work: Work, shutdown: AbortSigna
         };
       } catch (error) { fault(error); throw error; }
     });
+    const ctx = { store, work, fault };
+    const turn = work.kind === 'surface' || work.kind === 'feedback' ? canvasTurn(ctx) :
+      { ...context(store, work), tools: researchTools(ctx), prompt: work.prompt };
     const output = await runOnce({
-      id: work.id + '-' + work.attempts, config, model, ...context(store, work), signal,
-      tools: researchTools({ store, work, fault }), prompt: work.prompt, accept,
+      id: work.id + '-' + work.attempts, config, model, ...turn, signal, accept,
     });
     const result = output.result;
     if (failure && !(failure instanceof PolicyError)) throw failure;

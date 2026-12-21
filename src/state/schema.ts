@@ -93,4 +93,29 @@ CREATE TABLE findings (
   sources TEXT NOT NULL,
   created INTEGER NOT NULL
 ) STRICT;
+`, `
+CREATE TABLE surfaces (
+  id INTEGER PRIMARY KEY REFERENCES evidence(id),
+  active INTEGER REFERENCES versions(id),
+  enabled INTEGER NOT NULL DEFAULT 1
+) STRICT;
+CREATE TABLE versions (
+  id INTEGER PRIMARY KEY,
+  surface INTEGER NOT NULL REFERENCES surfaces(id),
+  work INTEGER NOT NULL REFERENCES work(id),
+  title TEXT NOT NULL,
+  html TEXT NOT NULL,
+  events TEXT NOT NULL,
+  created INTEGER NOT NULL
+) STRICT;
+CREATE INDEX surface_versions ON versions(surface,id);
+CREATE TABLE feedback (
+  event TEXT PRIMARY KEY,
+  surface INTEGER NOT NULL REFERENCES surfaces(id),
+  version INTEGER NOT NULL REFERENCES versions(id),
+  name TEXT NOT NULL,
+  value TEXT NOT NULL,
+  created INTEGER NOT NULL
+) STRICT;
+CREATE INDEX recent_feedback ON feedback(surface,created);
 `];

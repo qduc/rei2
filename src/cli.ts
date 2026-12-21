@@ -4,7 +4,9 @@ import { loadConfig } from './config.ts';
 import { InputError, safeMessage } from './errors.ts';
 import { Store } from './state/db.ts';
 import { evidence, findings, listEvidence } from './state/evidence.ts';
+import { pages, requestSurface, setActive } from './state/surfaces.ts';
 import { command, getWork, instruction, status } from './state/work.ts';
+import { startHttp } from './web/http.ts';
 import { once, worker } from './worker.ts';
 
 process.umask(0o077);
@@ -19,7 +21,7 @@ async function input() {
 async function main() {
   const [action, arg] = process.argv.slice(2);
   if (!action || action === '--help') {
-    print({ commands: ['once', 'serve', 'status', 'mission', 'message', 'pause', 'resume', 'stop', 'work', 'evidence', 'findings'] });
+    print({ commands: ['once', 'serve', 'status', 'mission', 'message', 'pause', 'resume', 'stop', 'work', 'evidence', 'findings', 'share', 'pages', 'activate', 'withdraw', 'disable'] });
     return;
   }
   const config = loadConfig();
@@ -35,16 +37,42 @@ async function main() {
         if (result.state !== 'completed') process.exitCode = 1;
         break;
       }
-      case 'serve':
+      case 'serve': {
         store.acquireWorker();
-        await worker(store, stop.signal, print);
+        const close = await startHttp(store);
+        try {
+          print({ event: 'ready', http: !!close });
+          await worker(store, stop.signal, print);
+        } finally { await close?.(); }
         break;
+      }
       case 'mission': case 'message':
         print(command(store, 'local', { type: action, text: await input() }, arg));
         break;
       case 'pause': case 'resume': case 'stop':
         print(command(store, 'local', { type: action }, arg));
         break;
+      case 'pages': print(pages(store)); break;
+      case 'share': {
+        const id = z.coerce.number().int().positive().parse(arg);
+        print({ work: store.transaction(() => requestSurface(store, id)) });
+        break;
+      }
+      case 'disable': case 'activate': case 'withdraw': {
+        const id = z.coerce.number().int().positive().parse(arg);
+        store.transaction(() => {
+          if (action === 'disable') {
+            store.run('UPDATE surfaces SET enabled=0,active=NULL WHERE id=?', id);
+            store.run("UPDATE work SET status='cancelled',finished=? WHERE status='queued' AND kind IN ('surface','feedback') AND prompt=?",
+              Date.now(), String(id));
+          } else {
+            if (action === 'activate') store.run('UPDATE surfaces SET enabled=1 WHERE id=?', id);
+            setActive(store, id, action === 'withdraw' ? null : z.coerce.number().int().positive().parse(process.argv[4]));
+          }
+        });
+        print({ action, id });
+        break;
+      }
       case 'status': print(status(store)); break;
       case 'work': print(getWork(store, z.coerce.number().int().positive().parse(arg)) ?? null); break;
       case 'evidence': print(arg ? evidence(store, z.coerce.number().int().positive().parse(arg)) : listEvidence(store)); break;

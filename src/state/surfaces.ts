@@ -1,0 +1,110 @@
+import { z } from 'zod';
+import { InputError, PolicyError } from '../errors.ts';
+import type { Store } from './db.ts';
+import { evidence } from './evidence.ts';
+import { enqueue, operator, type Work } from './work.ts';
+
+const id = z.int().positive();
+const name = z.string().regex(/^[a-z][a-z0-9_]{0,47}$/);
+export const bundle = z.strictObject({
+  title: z.string().trim().min(1).max(120),
+  html: z.string().trim().min(1).max(64_000),
+  events: z.array(name).max(32),
+  draft: z.boolean().optional(),
+});
+
+const event = z.strictObject({
+  id: z.uuid(), version: id, name,
+  value: z.union([z.boolean(), z.number().min(-1e12).max(1e12)]),
+});
+export interface Page {
+  id: number;
+  surface: number;
+  work: number;
+  title: string;
+  html: string;
+  events: string;
+  created: number;
+}
+
+export function page(store: Store, surface: number, version?: number) {
+  return store.get<Page>(`SELECT v.* FROM versions v INNER JOIN surfaces s ON v.surface=s.id
+    WHERE s.id=? AND s.enabled=1 AND v.id=coalesce(?,s.active)`, surface, version ?? null);
+}
+
+export function pages(store: Store) {
+  return store.all<Pick<Page, 'id' | 'surface' | 'title' | 'created'>>(
+    `SELECT v.id,v.surface,v.title,v.created FROM surfaces s JOIN versions v ON s.active=v.id
+    WHERE s.enabled=1 ORDER BY v.id DESC LIMIT 100`);
+}
+
+export function requireSurface(store: Store, surface: number) {
+  const row = store.get<{enabled: number}>('SELECT enabled FROM surfaces WHERE id=?', surface);
+  if (!row?.enabled || !store.config.http?.frameOrigin) throw new InputError('Surface unavailable');
+}
+
+// An operator may explicitly clear one snapshot. Autonomous publication can
+// only originate from the exact, pre-authorized relative filenames.
+export function requestSurface(store: Store, source: number, parent?: Work) {
+  const data = evidence(store, source);
+  const config = store.config.http;
+  if (!config?.frameOrigin) throw new InputError('No canvas host');
+  if (parent && (data.kind !== 'file' || !config.canvasFiles.includes(String(data.source.path)))) {
+    throw new InputError('Evidence is not cleared for an executable surface');
+  }
+  if (Buffer.byteLength(data.content) > 32_000) throw new InputError('Select a smaller input for the canvas');
+  store.run('INSERT OR IGNORE INTO surfaces(id) VALUES(?)', source);
+  requireSurface(store, source);
+  const queued = store.get<{id: number}>(`SELECT id FROM work WHERE kind='surface' AND prompt=?
+    AND status IN ('queued','running')`, String(source));
+  return queued?.id ?? enqueue(store, 'surface', String(source), Date.now(), parent);
+}
+
+export function setActive(store: Store, surface: number, version: number | null) {
+  requireSurface(store, surface);
+  if (version !== null && !page(store, surface, version)) throw new InputError('Unknown surface version');
+  store.run('UPDATE surfaces SET active=? WHERE id=?', version, surface);
+}
+
+export function publish(store: Store, work: Work, data: z.infer<typeof bundle>) {
+  const surface = Number(work.prompt);
+  requireSurface(store, surface);
+  if (!['surface', 'feedback'].includes(work.kind)) throw new PolicyError('Expected a canvas turn');
+  if (!/<[a-z][^>]*>/i.test(data.html)) throw new InputError('Convert the dataset into HTML markup');
+  if (data.events.length && !/\brei2\s*\.\s*emit\s*\(/.test(data.html)) {
+    throw new InputError('Wire declared events to a working control with window.rei2.emit(name, value)');
+  }
+  if (Buffer.byteLength(data.html) > 64_000) throw new InputError('HTML exceeds 64,000 bytes');
+  const version = Number(store.run(`INSERT INTO versions(surface,work,title,html,events,created) VALUES(?,?,?,?,?,?)`,
+    surface, work.id, data.title, data.html, JSON.stringify(Array.from(new Set(data.events))), Date.now()).lastInsertRowid);
+  if (!data.draft) setActive(store, surface, version);
+  return version;
+}
+
+export function recentFeedback(store: Store, surface: number) {
+  return store.all<{version: number; name: string; value: string; created: number}>(
+    'SELECT version,name,value,created FROM feedback WHERE surface=? ORDER BY created DESC,rowid DESC LIMIT 20', surface)
+    .map(row => ({ ...row, value: JSON.parse(row.value) as number | boolean })).reverse();
+}
+
+export function interact(store: Store, surface: number, raw: unknown) {
+  const input = event.parse(raw);
+  return store.transaction(() => {
+    const now = Date.now();
+    const current = page(store, surface);
+    if (current?.id !== input.version || !(JSON.parse(current.events) as string[]).includes(input.name)) {
+      throw new InputError('Unknown event or inactive version');
+    }
+    if (store.get('SELECT event FROM feedback WHERE event=?', input.id)) return { accepted: false };
+    store.ensureCapacity();
+    store.run('INSERT INTO feedback(event,surface,version,name,value,created) VALUES(?,?,?,?,?,?)',
+      input.id, surface, current.id, input.name, JSON.stringify(input.value), now);
+    const existing = store.get("SELECT id FROM work WHERE kind='feedback' AND status='queued' AND prompt=?", String(surface));
+    const due = now + Math.max(10, store.config.limits.minWakeSeconds) * 1000;
+    const end = store.config.trialEndsAt;
+    if (!existing && operator(store).mode === 'ready' && end && due < Date.parse(end)) {
+      enqueue(store, 'feedback', String(surface), due);
+    }
+    return { accepted: true };
+  });
+}

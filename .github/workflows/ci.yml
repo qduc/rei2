@@ -19,6 +19,8 @@ jobs:
           package-manager-cache: false
       - run: npm ci --ignore-scripts
       - run: npm run check
+      - name: Verify browser isolation and interactive feedback
+        run: CHROME_PATH="$(command -v google-chrome)" npm run test:browser
       - name: Exercise the production sandbox on cgroup v2
         run: |
           docker pull python@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e

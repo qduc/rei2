@@ -60,8 +60,23 @@ export const executionSchema = z.discriminatedUnion('kind', [
 ]);
 export type Execution = z.infer<typeof executionSchema>;
 
+const origin = z.url().refine(raw => {
+  const url = URL.parse(raw);
+  return url && url.origin === raw && (url.protocol === 'https:' ||
+    (url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname)));
+}, 'Expected a bare HTTPS origin or HTTP loopback origin');
+
+const http = z.strictObject({
+  origin,
+  port: z.int().min(1024).max(65535).default(3021),
+  frameOrigin: origin.optional(),
+  canvasFiles: z.array(z.string().min(1).max(512)).max(100).default([]),
+}).refine(value => !value.frameOrigin || new URL(value.origin).hostname !== new URL(value.frameOrigin).hostname,
+  'Frames require a separate host');
+
 export const configSchema = z.strictObject({
   stateDir: absolute,
+  http: http.optional(),
   model,
   limits,
   readRoot: absolute.optional(),

@@ -55,6 +55,7 @@ export function mcp(store: Store) {
     }, ({ id, offset = 0 }) => respond(() => {
       const row = evidence(store, id);
       if (offset > row.content.length) throw new InputError('Offset exceeds evidence length');
+      if (/[\uDC00-\uDFFF]/.test(row.content[offset] ?? '')) throw new InputError('Use nextOffset from the previous page');
       const content = utf8Prefix(row.content.slice(offset), 24_000);
       const next = offset + content.length;
       return { ...row, content, nextOffset: next < row.content.length ? next : null };

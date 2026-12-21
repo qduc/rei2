@@ -6,7 +6,9 @@ import test from 'node:test';
 import { Client } from '@modelcontextprotocol/client';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { configSchema } from '../src/config.ts';
-import { Store } from '../src/state/db.ts';
+import { Store, digest } from '../src/state/db.ts';
+import { saveEvidence } from '../src/state/evidence.ts';
+import { enqueue } from '../src/state/work.ts';
 import { mcp } from '../src/web/mcp.ts';
 
 function setup() {
@@ -103,4 +105,62 @@ test('MCP reader and control clients share state with scoped tools and idempoten
   } finally {
     await freshReader.client.close();
   }
+});
+
+test('MCP readers search evidence and page long UTF-8 observations without charges', async (t) => {
+  const f = setup();
+  t.after(() => f.cleanup());
+
+  const work = f.store.transaction(() => enqueue(f.store, 'once', 'Local pagination fixture', Date.now()));
+  const content = 'a'.repeat(23_999) + '😀' + 'b'.repeat(32_000);
+  const source = { url: 'https://fixture.invalid/observation', capturedAt: '2026-12-21', note: 'exact provenance' };
+  const evidenceId = saveEvidence(f.store, work, {
+    kind: 'observation', title: 'boundaryneedle long observation', content, source,
+  });
+  saveEvidence(f.store, work, { kind: 'note', title: 'other fixture note', content: 'secondary evidence', source: { note: 'second' } });
+  saveEvidence(f.store, work, { kind: 'source', title: 'third fixture source', content: 'tertiary evidence', source: { note: 'third' } });
+
+  assert.equal(f.store.get('SELECT id FROM charges'), undefined);
+  const reader = await f.makeClient(['read']);
+  try {
+    const matches = textJson(await reader.client.callTool({
+      name: 'search_evidence', arguments: { query: 'boundaryneedle', before: evidenceId + 1 },
+    })) as Array<{ id: number; title: string }>;
+    assert.deepEqual(matches.map(({ id, title }) => ({ id, title })), [
+      { id: evidenceId, title: 'boundaryneedle long observation' },
+    ]);
+    const older = textJson(await reader.client.callTool({
+      name: 'search_evidence', arguments: { query: 'boundaryneedle', before: evidenceId },
+    })) as unknown[];
+    assert.deepEqual(older, []);
+
+    let offset = 0;
+    let reconstructed = '';
+    let pages = 0;
+    while (true) {
+      const result = textJson(await reader.client.callTool({
+        name: 'evidence', arguments: { id: evidenceId, offset },
+      })) as { content: string; digest: string; source: typeof source; nextOffset: number | null };
+      assert.ok(Buffer.byteLength(result.content, 'utf8') <= 24_000);
+      assert.equal(result.digest, digest(content));
+      assert.deepEqual(result.source, source);
+      reconstructed += result.content;
+      pages++;
+      if (result.nextOffset === null) break;
+      assert.ok(result.nextOffset > offset);
+      offset = result.nextOffset;
+    }
+    assert.ok(pages >= 3);
+    assert.equal(reconstructed, content);
+    assert.equal(Buffer.byteLength(content, 'utf8'), 56_003);
+
+    const split = await reader.client.callTool({ name: 'evidence', arguments: { id: evidenceId, offset: 24_000 } });
+    assert.equal(split.isError, true);
+    const invalid = await reader.client.callTool({ name: 'evidence', arguments: { id: evidenceId, offset: content.length + 1 } });
+    assert.equal(invalid.isError, true);
+    assert.match(invalid.content[0]?.type === 'text' ? invalid.content[0].text ?? '' : '', /Offset exceeds evidence length/);
+  } finally {
+    await reader.client.close();
+  }
+  assert.equal(f.store.get('SELECT id FROM charges'), undefined);
 });

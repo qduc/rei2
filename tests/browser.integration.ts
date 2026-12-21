@@ -111,14 +111,15 @@ test('only the viewer can reach private work and only declared observations cros
   const broken = startWork(store)!;
   publish(store, broken, {
     title: 'Broken example',
-    html: `<script>throw new TypeError('sensitive marker')</script>`,
-    events: [],
+    html: `<script>window.rei2.emit('sent',1); throw new TypeError('sensitive marker')</script>`,
+    events: ['sent'],
   });
   finishWork(store, broken, 'completed', null, 'ready');
-  const diagnostic = page.waitForResponse(response => response.url().endsWith('/events'));
+  const deliveries = ['sent', '_TypeError'].map(name => page.waitForResponse(response =>
+    response.url().endsWith('/events') && response.request().postDataJSON()?.name === name));
   await page.goto(origin + '/s/' + source);
-  assert.equal((await diagnostic).status(), 200);
-  const observation = recentFeedback(store, source).at(-1)!;
+  assert.deepEqual((await Promise.all(deliveries)).map(r => r.status()), [200, 200]);
+  const observation = recentFeedback(store, source).find(item => item.name === '_TypeError')!;
   assert.equal(observation.name, '_TypeError');
   assert.equal(typeof observation.value, 'number');
   assert.equal(JSON.stringify(observation).includes('sensitive marker'), false);

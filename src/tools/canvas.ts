@@ -62,6 +62,9 @@ export function canvasTurn(ctx: Context) {
   if (diagnostic?.name === '_CollapsedHeight') {
     checks.push('Percentage heights need a definite containing height. A min-height alone can still give zero. Use a definite size or independent units.');
   }
+  if (diagnostic?.name === '_ReferenceError') {
+    checks.push('An identifier is out of scope. Check variable names inside callbacks. The line number can be relative to an inline script.');
+  }
   if (active && /\bMath\s*\.\s*random\s*\(/.test(active.html)) {
     checks.push('The document uses Math.random(). Check repeated interactions. Restore observed values from the source. Reserve randomness for clearly labelled simulations.');
   }

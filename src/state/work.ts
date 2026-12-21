@@ -104,6 +104,9 @@ export function command(store: Store, actor: string, action: Command, request: s
   });
 }
 
+const eligible = `status='queued' AND due<=? AND
+  (parent IS NULL OR EXISTS(SELECT 1 FROM work AS previous WHERE previous.id=work.parent AND previous.status='completed'))`;
+
 type WorkSummary = Omit<Work, 'prompt' | 'mission' | 'output' | 'depth' | 'parent'> & { wakeReason: string | null };
 
 export function status(store: Store, now = Date.now()) {
@@ -120,8 +123,12 @@ export function status(store: Store, now = Date.now()) {
   const alerts: string[] = [];
   if (storage.usedBytes >= storage.limitBytes * 0.85 || storage.freeBytes < 64 * 1024 * 1024) alerts.push('storage_low');
   if (active?.started && now > active.started + limits.turnMs + 30_000) alerts.push('turn_overdue');
-  if (!active && current.mode === 'ready' && next && trialActive &&
-      now - Math.max(next.due, current.changed) > 60_000) alerts.push('queue_overdue');
+  // A queued child can wait on its parent, and only one item runs at once.
+  // Start the idle clock when both the worker and the item are ready.
+  if (!active && current.mode === 'ready' && next && trialActive && next.due <= now) {
+    const runnable = store.get<{due: number}>(`SELECT due FROM work WHERE ${eligible} ORDER BY due LIMIT 1`, now);
+    if (runnable && now - Math.max(runnable.due, current.changed, last?.finished ?? 0) > 60_000) alerts.push('queue_overdue');
+  }
   if (next && trialEndsAt && !trialActive) alerts.push('trial_expired');
   if (last?.status === 'blocked' || last?.status === 'failed') alerts.push('work_' + last.status);
   if (used.unsettled && store.get(`SELECT id FROM charges WHERE settled=0
@@ -145,9 +152,6 @@ export function status(store: Store, now = Date.now()) {
     },
   };
 }
-
-const eligible = `status='queued' AND due<=? AND
-  (parent IS NULL OR EXISTS(SELECT 1 FROM work AS previous WHERE previous.id=work.parent AND previous.status='completed'))`;
 
 export function startWork(store: Store, once?: string): Work | undefined {
   store.assertWorker();

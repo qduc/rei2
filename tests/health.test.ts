@@ -53,6 +53,32 @@ test('active trial reports overdue queued wake and its reason; pause suppresses 
   assert.ok(status(paused, now + 60_001).alerts.includes('queue_overdue'));
 });
 
+for (const kind of ['surface', 'message']) {
+  test(`a queued ${kind} gets a minute to start after a long turn finishes`, t => {
+    const store = open(t);
+    const running = work(store, 'message', 'running', now - 120_000, now - 120_000);
+    const queued = work(store, kind, 'queued', now - 90_000);
+    if (kind === 'surface') store.run('UPDATE work SET parent=? WHERE id=?', running, queued);
+    assert.ok(!status(store, now).alerts.includes('queue_overdue'));
+    store.run("UPDATE work SET status='completed',finished=? WHERE id=?", now, running);
+    assert.ok(!status(store, now).alerts.includes('queue_overdue'));
+    assert.ok(!status(store, now + 60_000).alerts.includes('queue_overdue'));
+    assert.ok(status(store, now + 60_001).alerts.includes('queue_overdue'));
+  });
+}
+
+test('a child waiting on a scheduled retry neither triggers nor masks an overdue alert', t => {
+  const store = open(t);
+  const retry = work(store, 'message', 'queued', now + 120_000);
+  const child = work(store, 'surface', 'queued', now - 90_000);
+  store.run('UPDATE work SET parent=? WHERE id=?', retry, child);
+  assert.ok(!status(store, now).alerts.includes('queue_overdue'));
+  assert.ok(!status(store, now + 60_000).alerts.includes('queue_overdue'));
+
+  work(store, 'message', 'queued', now - 60_001);
+  assert.ok(status(store, now).alerts.includes('queue_overdue'));
+});
+
 test('stale running turn is surfaced', t => {
   const store = open(t); work(store, 'message', 'running', now, now - 90_001);
   assert.ok(status(store, now).alerts.includes('turn_overdue'));

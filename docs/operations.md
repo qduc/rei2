@@ -104,7 +104,8 @@ sudo rei2 status
 | Alert | Action |
 | --- | --- |
 | `storage_low` | Review the filesystem and database size. Make a verified backup before maintenance. The database cap excludes WAL, backups and logs. Reserve additional space and set host log limits. |
-| `turn_overdue`, `queue_overdue` | Compare the local process and its work ID, inspect the journal and check time sync. Stop before recovery if an action could be uncertain. |
+| `turn_overdue` | A turn has exceeded its configured duration by more than 30 seconds. Inspect the active work and journal. Stop before recovery if an action could be uncertain. |
+| `queue_overdue` | A ready worker has been idle with eligible work for over a minute. Check the service, journal and time sync. An item waiting on its parent cannot run yet. |
 | `trial_expired` | Inspect pending work and remaining resources. Extend only with authorization. |
 | `tokens_low`, `spend_low` | Check the trial and UTC day allowance against the worst-case reservation for one request. Never shrink the advertised context or price below the provider contract. |
 | `unsettled_usage` | Match the debit to the provider's independent usage record. Leave it reserved if the outcome is unknown. |

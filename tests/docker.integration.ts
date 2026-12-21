@@ -26,3 +26,18 @@ test('bound stdout and terminate cancelled jobs', async () => {
     /output limit/);
   await assert.rejects(runJob(target, 'sleep 60', AbortSignal.timeout(1500)), /interrupted/);
 });
+
+test('memory exhaustion stays inside a disposable container', async () => {
+  // Deliberately exceed the verified 192 MiB cgroup with touched pages.
+  const exhausted = await runJob(target,
+    'python3 -c "data = bytearray(256 * 1024 * 1024); print(len(data))"',
+    AbortSignal.timeout(25_000));
+  assert.notEqual(exhausted.exitCode, 0);
+  assert.equal(exhausted.stdout, '');
+  const next = await runJob(target, 'printf still-running', AbortSignal.timeout(25_000));
+  assert.deepEqual(next, { exitCode: 0, stdout: 'still-running', stderr: '' });
+});
+
+test('the sandbox enforces its own wall clock without a client cancellation', async () => {
+  await assert.rejects(runJob(target, 'sleep 90', AbortSignal.timeout(85_000)), /time limit/);
+});

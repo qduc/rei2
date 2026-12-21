@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { answer, call, provider } from './helpers/provider.ts';
 
-type CliResult = { state: string; text?: string; evidence?: Array<{ id: number; digest: string }>; calls?: Array<{ name: string; ok: boolean }> };
+type CliResult = { state: string; reason: string | null; text?: string; evidence?: Array<{ id: number; digest: string }>; calls?: Array<{ name: string; ok: boolean }> };
 
 async function runOnce(configPath: string, instruction: string): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return await new Promise((resolve, reject) => {
@@ -26,7 +26,7 @@ async function runOnce(configPath: string, instruction: string): Promise<{ code:
   });
 }
 
-async function writeConfig(dir: string, url: string, readRoot?: string, requestMs = 500): Promise<string> {
+async function writeConfig(dir: string, url: string, readRoot?: string): Promise<string> {
   const configPath = join(dir, 'config.json');
   await writeFile(configPath, JSON.stringify({
     stateDir: join(dir, 'state'),
@@ -39,7 +39,7 @@ async function writeConfig(dir: string, url: string, readRoot?: string, requestM
     },
     ...(readRoot ? { readRoot } : {}),
     trialEndsAt: '2099-01-01T00:00:00.000Z',
-    limits: { requestMs, turnMs: 5000 },
+    limits: { requestMs: 1000, turnMs: 5000 },
   }));
   return configPath;
 }
@@ -165,9 +165,11 @@ test('once fails when the local provider stalls past requestMs', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'rei2-cli-hung-'));
   const p = await provider(() => new Promise<never>(() => {}));
   t.after(async () => { await p.close(); await rm(dir, { recursive: true, force: true }); });
-  const configPath = await writeConfig(dir, p.url, undefined, 100);
+  const configPath = await writeConfig(dir, p.url);
   const result = await runOnce(configPath, 'Answer this request.');
   assert.equal(result.code, 1, result.stderr);
-  assert.equal(parsed(result.stdout).state, 'failed');
+  const output = parsed(result.stdout);
+  assert.equal(output.state, 'failed');
+  assert.equal(output.reason, 'Model deadline exceeded');
   assert.equal(p.requests.length, 1);
 });

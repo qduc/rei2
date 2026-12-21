@@ -1,0 +1,27 @@
+{
+  "name": "rei2",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24.15.0 <25" },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --test-timeout=30000 tests/*.test.ts",
+    "check": "npm run typecheck && npm run build && npm test",
+    "start": "node dist/cli.js serve",
+    "rei2": "node dist/cli.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.6.0",
+    "@qduc/agent-core": "0.3.0-alpha.6",
+    "ipaddr.js": "2.5.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.6.0",
+    "@types/node": "24.19.5",
+    "playwright-core": "1.66.1",
+    "typescript": "6.0.3"
+  }
+}

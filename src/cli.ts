@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { readBytes } from './bytes.ts';
 import { credential, loadConfig } from './config.ts';
 import { InputError, safeMessage } from './errors.ts';
+import { audit, reconcile, revision } from './state/audit.ts';
 import { restore, snapshot, verify } from './state/backup.ts';
 import { runJob } from './tools/jobs.ts';
 import { loadKeys } from './web/auth.ts';
@@ -24,7 +25,7 @@ async function input() {
 async function main() {
   const [action, arg] = process.argv.slice(2);
   if (!action || action === '--help') {
-    print({ commands: ['once', 'serve', 'status', 'mission', 'message', 'pause', 'resume', 'stop', 'work', 'evidence', 'findings', 'share', 'pages', 'activate', 'withdraw', 'disable', 'snapshot', 'restore', 'doctor', 'health'] });
+    print({ commands: ['once', 'serve', 'status', 'mission', 'message', 'pause', 'resume', 'stop', 'work', 'evidence', 'findings', 'share', 'pages', 'activate', 'withdraw', 'disable', 'snapshot', 'restore', 'doctor', 'health', 'audit', 'reconcile'] });
     return;
   }
   const config = loadConfig();
@@ -48,7 +49,7 @@ async function main() {
         store.acquireWorker();
         const close = await startHttp(store);
         try {
-          print({ event: 'ready', http: !!close });
+          print({ event: 'ready', revision, http: !!close });
           await worker(store, stop.signal, print);
         } finally { await close?.(); }
         break;
@@ -93,8 +94,18 @@ async function main() {
           const result = await runJob(config.execution, 'printf rei2-ok', stop.signal);
           if (result.exitCode !== 0 || result.stdout !== 'rei2-ok') throw new InputError('Failed execution probe');
         }
-        print({ ...integrity, execution: config.execution?.kind ?? 'disabled',
+        print({ ...integrity, revision, execution: config.execution?.kind ?? 'disabled',
           http: !!config.http, canvas: !!config.http?.frameOrigin, inferenceTested: false });
+        break;
+      }
+      case 'audit': print(audit(store, arg ? z.coerce.number().int().positive().parse(arg) : undefined)); break;
+      case 'reconcile': {
+        store.acquireWorker();
+        const id = z.coerce.number().int().positive().parse(arg);
+        let receipt: unknown;
+        try { receipt = JSON.parse((await readBytes(process.stdin, 4096)).toString()); }
+        catch { throw new InputError('Expected a verified usage receipt on stdin'); }
+        print(reconcile(store, id, receipt));
         break;
       }
       case 'health': {

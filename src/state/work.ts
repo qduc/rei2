@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { PolicyError, InputError } from '../errors.ts';
+import { attemptRecord } from './audit.ts';
 import { digest, type Store } from './db.ts';
 import { cost, spend } from './ledger.ts';
 
@@ -152,7 +153,10 @@ export function startWork(store: Store, once?: string): Work | undefined {
       store.get<{id: number}>(`SELECT id FROM work WHERE ${eligible} ORDER BY due,id LIMIT 1`, now)?.id;
     if (!id) return;
     store.run("UPDATE work SET status='running',started=?,attempts=attempts+1,reason=NULL,interruption=NULL WHERE id=?", now, id);
-    return getWork(store, id);
+    const work = getWork(store, id)!;
+    store.run("INSERT INTO events(work,attempt,type,body,created) VALUES(?,?,'attempt_started',?,?)",
+      work.id, work.attempts, JSON.stringify(attemptRecord(store, work.kind)), now);
+    return work;
   });
 }
 

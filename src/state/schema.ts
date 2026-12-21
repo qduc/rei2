@@ -120,4 +120,13 @@ CREATE TABLE feedback (
 CREATE INDEX recent_feedback ON feedback(surface,created);
 `, `
 ALTER TABLE work ADD COLUMN interruption TEXT CHECK (interruption IN ('pause','stop'));
+`, `
+CREATE TABLE reconciliations (
+  charge INTEGER PRIMARY KEY REFERENCES charges(id),
+  reference TEXT NOT NULL,
+  created INTEGER NOT NULL,
+  reservedInput INTEGER NOT NULL,
+  reservedOutput INTEGER NOT NULL,
+  reservedMicros INTEGER NOT NULL
+) STRICT;
 `];

@@ -4,7 +4,7 @@ import { get } from 'node:https';
 import { isIP } from 'node:net';
 import ipaddr from 'ipaddr.js';
 import { z } from 'zod';
-import { readBytes } from '../bytes.ts';
+import { decodeEvidence, readBytes } from '../bytes.ts';
 import { InputError } from '../errors.ts';
 import { type Context, tool } from './registry.ts';
 
@@ -75,7 +75,7 @@ export async function fetchPage(raw: string, hosts: readonly string[], signal: A
       throw new InputError('Expected a successful text response');
     }
     const data = await readBytes(response, 256_000);
-    const content = new TextDecoder('utf-8', { fatal: true }).decode(data);
+    const content = decodeEvidence(data);
     return { kind: 'fetch', source: { url: url.href, requested: raw, mime }, title: url.href, content };
   }
   throw new InputError('Redirect limit exceeded');

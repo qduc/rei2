@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -93,6 +93,35 @@ test('once exposes permitted file content only through its tool result and store
   } finally {
     db.close();
   }
+});
+
+test('once preserves a UTF-8 BOM file byte-for-byte through read_file and returns its full content', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'rei2-cli-bom-'));
+  const inputDir = join(dir, 'input');
+  await mkdir(inputDir);
+  const inputFile = join(inputDir, 'unicode.txt');
+  const raw = Buffer.from('\uFEFFZażółć 日本語 — café\r\nsecond line 🐈', 'utf8');
+  const content = raw.toString('utf8');
+  await writeFile(inputFile, raw);
+  const p = await provider((body, index) => {
+    if (index === 0) return call('read_file', { path: 'unicode.txt' }, 'read-bom');
+    return answer(body.messages.at(-1)?.content ?? '');
+  });
+  t.after(async () => { await p.close(); await rm(dir, { recursive: true, force: true }); });
+  const configPath = await writeConfig(dir, p.url, inputDir);
+
+  const output = parsed((await runOnce(configPath, 'Read unicode.txt and return its full content.')).stdout);
+  assert.equal(output.state, 'completed');
+  assert.ok(output.text?.includes(content));
+  assert.equal(output.evidence?.length, 1);
+  const receipt = output.evidence?.[0];
+  assert.ok(receipt);
+  const saved = JSON.parse(execFileSync(process.execPath, ['src/cli.ts', 'evidence', String(receipt.id)], {
+    env: { REI_CONFIG: configPath }, encoding: 'utf8',
+  }));
+  assert.deepEqual(Buffer.from(saved.content, 'utf8'), raw);
+  assert.equal(saved.digest, createHash('sha256').update(raw).digest('hex'));
+  assert.equal(receipt.digest, saved.digest);
 });
 
 test('without readRoot the model gets no read tool and can return a refusal', async (t) => {

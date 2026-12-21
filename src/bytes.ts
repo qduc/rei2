@@ -2,6 +2,12 @@ function assertLimit(limit: number): void {
   if (!Number.isSafeInteger(limit) || limit < 0) throw new RangeError('Invalid byte limit');
 }
 
+// Hash and replay the exact captured bytes. TextDecoder otherwise removes
+// a leading UTF-8 byte order mark, which is common in spreadsheet exports.
+export function decodeEvidence(bytes: Uint8Array): string {
+  return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+}
+
 export function utf8Prefix(text: string, limit: number): string {
   assertLimit(limit);
   let bytes = 0;

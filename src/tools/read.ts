@@ -1,5 +1,5 @@
 import { constants, open, type FileHandle } from 'node:fs/promises';
-import { readBytes } from '../bytes.ts';
+import { decodeEvidence, readBytes } from '../bytes.ts';
 
 // Resolve one component at a time against pinned directory descriptors. A realpath
 // check followed by a path-based read would reopen the symlink race.
@@ -24,7 +24,7 @@ export async function readText(root: string, path: string, limit: number, signal
     if (!stat.isFile() || stat.nlink !== 1 || stat.size > limit) throw new Error('File outside policy');
     const data = await readBytes(dir.createReadStream({ autoClose: false, signal }), limit);
     if (data.includes(0)) throw new Error('Binary data');
-    return new TextDecoder('utf-8', { fatal: true }).decode(data);
+    return decodeEvidence(data);
   } catch {
     signal.throwIfAborted();
     // Avoid exposing absolute paths and system error details to the provider.

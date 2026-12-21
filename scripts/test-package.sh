@@ -59,6 +59,41 @@ PY
 tar -xzf "$archive" -C "$tmp"
 release="$tmp/$name"
 [[ $(<"$release/REVISION") == "$revision" ]] || { echo 'REVISION mismatch' >&2; exit 1; }
+# Validate user-facing Markdown links against the extracted archive. Remote
+# links are left alone; relative links must stay inside the release root.
+python3 - "$release" "$revision" <<'PY'
+import re, sys
+from pathlib import Path
+from urllib.parse import unquote
+
+root = Path(sys.argv[1]).resolve()
+revision = sys.argv[2]
+files = [root / "README.md", root / "THIRD_PARTY_NOTICES.md"]
+files += sorted((root / "docs").glob("*.md"))
+link = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
+
+for md in files:
+    if not md.is_file():
+        raise SystemExit(f"missing Markdown file: {md.relative_to(root)}")
+    for target in link.findall(md.read_text(encoding="utf-8")):
+        target = target.strip().split(None, 1)[0] if target.strip() else ""
+        if not target or re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", target) or target.startswith("//"):
+            continue
+        path = unquote(target.split("#", 1)[0])
+        resolved = (md.parent / path).resolve()
+        if not resolved.is_relative_to(root) or not resolved.exists():
+            raise SystemExit(f"broken or escaping link in {md.relative_to(root)}: {target}")
+
+readme = (root / "README.md").read_text(encoding="utf-8")
+expected = {
+    f"https://github.com/qduc/rei2/blob/{revision}/src/worker.ts",
+    f"https://github.com/qduc/rei2/tree/{revision}/src/state",
+}
+targets = set(link.findall(readme))
+missing = expected - targets
+if missing:
+    raise SystemExit("README missing revision-pinned source links: " + ", ".join(sorted(missing)))
+PY
 for dep in typescript playwright-core @modelcontextprotocol/client @types/node; do
   if [[ -e "$release/node_modules/$dep" ]]; then
     echo "Unneeded dev dependency shipped: $dep" >&2

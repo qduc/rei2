@@ -13,7 +13,7 @@ This runbook brings up an idle, authenticated installation, gives it a bounded r
 
 ## 2. Build and verify a release
 
-Build on a clean checkout of the chosen, reviewed commit. The script takes an allowlist of files from Git, compiles in a fresh directory and installs locked production dependencies with lifecycle scripts disabled. The archive includes the unit, installer, CLI, runner and guides. Production data and credentials stay elsewhere.
+Build on a clean checkout of the chosen, reviewed commit. The script takes an allowlist of files from Git, compiles in a fresh directory and installs locked production dependencies with lifecycle scripts disabled. The archive includes the unit, installer, CLI, runner and guides. The guides link directly to the matching Git revision for source and tests omitted from the archive. Production data and credentials stay elsewhere.
 
 ```sh
 npm ci --ignore-scripts

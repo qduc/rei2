@@ -7,8 +7,10 @@ import test from 'node:test';
 import { configSchema } from '../src/config.ts';
 import { executeWork } from '../src/worker.ts';
 import { Store } from '../src/state/db.ts';
-import { disableSurface, interact, page, requestSurface, versions } from '../src/state/surfaces.ts';
-import { command, startWork } from '../src/state/work.ts';
+import { disableSurface, interact, page, publish, requestSurface, setActive, versions } from '../src/state/surfaces.ts';
+import { saveEvidence } from '../src/state/evidence.ts';
+import { editDocument } from '../src/tools/canvas.ts';
+import { command, finishWork, startWork } from '../src/state/work.ts';
 import { answer, call, provider } from './helpers/provider.ts';
 
 const marker = 'PRIVATE_MISSION_MARKER_7c813';
@@ -128,4 +130,48 @@ test('general work cannot request a canvas for a note or uncleared file', async 
   assert.equal(requests.length, 2);
   assert.ok(requests.every(row => JSON.parse(row.result).isError));
   assert.equal(store.one<{ n: number }>("SELECT count(*) AS n FROM work WHERE kind='surface'").n, 0);
+});
+
+test('targeted edits require unique literal matches, preserve dollar signs and cap the result', () => {
+  assert.throws(() => editDocument('XX', [{ before: 'X', after: 'Y' }]), /match exactly once/);
+  assert.throws(() => editDocument('X', [{ before: 'missing', after: 'Y' }]), /match exactly once/);
+  assert.equal(editDocument('a$b', [{ before: '$', after: '$&' }]), 'a$&b');
+  assert.throws(() => editDocument('x', [{ before: 'x', after: 'é'.repeat(33_000) }]), /too large/);
+});
+
+test('revision is atomic, rejects unchanged pages and preserves a concurrent local withdrawal', async t => {
+  const original = { title: 'Original', html: '<button onclick="rei2.emit(\'select\',1)">Click</button>', events: ['select'] };
+  let store: Store;
+  const server = await provider((_body, i) => {
+    if (i === 0) return call('publish_surface', original, 'identical');
+    if (i === 1) return call('revise_surface', { edits: [
+      { before: 'Click', after: 'Partial' }, { before: 'Missing', after: 'Wrong' },
+    ] }, 'bad-edit');
+    if (i === 2) return call('revise_surface', { edits: [{ before: 'Click', after: 'Select' }] }, 'good-edit');
+    if (i === 3) {
+      setActive(store, 1, null);
+      return call('revise_surface', { edits: [{ before: 'Select', after: 'Too late' }] }, 'stale');
+    }
+    return answer('The operator changed the page.');
+  });
+  t.after(() => server.close());
+  store = setup(t, server.url);
+  const owner = startWork(store, 'fixture')!;
+  const source = saveEvidence(store, owner.id, { title: 'sample', content: 'data', kind: 'file', source: {} });
+  finishWork(store, owner, 'completed', null, 'sample');
+  requestSurface(store, source);
+  const initial = startWork(store)!;
+  publish(store, initial, original);
+  finishWork(store, initial, 'completed', null, null);
+  requestSurface(store, source);
+  const changed = await executeWork(store, startWork(store)!, AbortSignal.timeout(10_000));
+  assert.deepEqual(changed.calls.map(c => c.ok), [false, false, true]);
+  assert.equal(versions(store, 1).length, 2);
+  assert.equal(page(store, 1)?.html, original.html.replace('Click', 'Select'));
+  assert.equal(page(store, 1, 1)?.html, original.html);
+  requestSurface(store, source);
+  const stale = await executeWork(store, startWork(store)!, AbortSignal.timeout(10_000));
+  assert.equal(stale.calls[0].ok, false);
+  assert.equal(versions(store, 1).length, 2);
+  assert.equal(page(store, 1), undefined);
 });

@@ -86,6 +86,11 @@ export function publish(store: Store, work: Work, data: z.infer<typeof bundle>) 
   const surface = Number(work.prompt);
   requireSurface(store, surface);
   if (!['surface', 'feedback'].includes(work.kind)) throw new PolicyError('Expected a canvas turn');
+  const current = page(store, surface);
+  if (current && current.html === data.html && current.title === data.title &&
+      current.events === JSON.stringify(Array.from(new Set(data.events)))) {
+    throw new InputError('Page unchanged. Use revise_surface to fix the document, or end without publishing.');
+  }
   if (!/<[a-z][^>]*>/i.test(data.html)) throw new InputError('Convert the dataset into HTML markup');
   if (data.events.length && !/\brei2\s*\.\s*emit\s*\(/.test(data.html)) {
     throw new InputError('Wire declared events to a working control with window.rei2.emit(name, value)');

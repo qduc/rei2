@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { configSchema } from '../src/config.ts';
 import { Store } from '../src/state/db.ts';
+import { reserveAttempt } from '../src/state/ledger.ts';
 import { command, finishWork, getWork, operator, recover, startWork } from '../src/state/work.ts';
 
 function setup() {
@@ -131,6 +132,32 @@ test('terminal completion recovers exact output without reexecution and rejects 
     assert.equal(startWork(f.store), undefined);
     assert.throws(() => finishWork(f.store, running, 'completed', null, 'stale'));
     assert.equal(getWork(f.store, id)?.output, 'a');
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('stop and pause survive a fast resume and a restart between worker checks', () => {
+  const f = setup();
+  try {
+    for (const action of ['pause', 'stop'] as const) {
+      command(f.store, 'local', { type: 'message', text: 'before ' + action });
+      const work = startWork(f.store)!;
+      command(f.store, 'local', { type: action });
+      if (action === 'stop') command(f.store, 'local', { type: 'pause' });
+      command(f.store, 'local', { type: 'resume' });
+      assert.throws(() => reserveAttempt(f.store, work.id), /paused or inactive/);
+      assert.equal(recover(f.store), action === 'pause' ? 'queued' : 'cancelled');
+      if (action === 'pause') {
+        f.store.run('UPDATE work SET due=0 WHERE id=?', work.id);
+        const resumed = startWork(f.store)!;
+        assert.equal(resumed.id, work.id);
+        assert.equal(resumed.interruption, null);
+        finishWork(f.store, resumed, 'completed', null, 'ok');
+      }
+    }
+    assert.equal(startWork(f.store), undefined);
+    assert.equal(f.store.one<{n: number}>('SELECT count(*) AS n FROM charges').n, 0);
   } finally {
     f.cleanup();
   }

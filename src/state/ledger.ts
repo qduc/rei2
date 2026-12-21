@@ -39,9 +39,10 @@ export function spend(store: Store, work = 0, now = Date.now()): Spend {
 
 export function checkDispatch(store: Store, work: number, now: number): void {
   store.assertWorker();
-  const { mode, status, kind } = store.one<{mode: string; status: string; kind: string}>(
-    'SELECT mode,status,kind FROM operator,work WHERE work.id=?', work);
-  if (mode !== 'ready' || status !== 'running') throw new PolicyError('Work is paused or inactive');
+  const { mode, status, kind, interruption } = store.one<{
+    mode: string; status: string; kind: string; interruption: string | null;
+  }>('SELECT mode,status,kind,interruption FROM operator,work WHERE work.id=?', work);
+  if (mode !== 'ready' || status !== 'running' || interruption) throw new PolicyError('Work is paused or inactive');
   const end = store.config.trialEndsAt;
   if ((kind !== 'once' && !end) || (end && now >= Date.parse(end))) {
     throw new PolicyError('No active trial');

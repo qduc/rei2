@@ -20,10 +20,18 @@ export function frame(origin: string) {
     const port = event.ports[0];
     const send = port.postMessage.bind(port);
     document.open();
+    const names = new Set(event.data.names);
     const emit = (name, value) => {
-      if (typeof name === 'string' && name.length <= 48 &&
-          (typeof value === 'boolean' || typeof value === 'number')) send({ name, value });
+      if (names.has(name) && (typeof value === 'boolean' ||
+          (Number.isFinite(value) && Math.abs(value) <= 1e12))) send({ name, value });
+      else send({name:'_InvalidEvent', value:0});
     };
+    // Send a fixed class and a line number. Raw exception messages, stack
+    // traces and arbitrary strings never cross this boundary.
+    addEventListener('error', e => {
+      const kind = ['TypeError','SyntaxError','ReferenceError'].includes(e.error?.name) ? e.error.name : 'ScriptError';
+      send({ name:'_' + kind, value:e.lineno || 0 });
+    }, { once:true });
     Object.defineProperty(window, 'rei2', {value: Object.freeze({emit})});
     addEventListener('pagehide', () => port.close(), {once:true});
     document.write(event.data.html);
@@ -93,7 +101,7 @@ function view(current: Page, frameOrigin: string, preview: boolean) {
         }).catch(() => null);
         if (!response?.ok) document.querySelector('header span').textContent = 'Feedback unavailable. Reload this page.';
       };
-      frame.contentWindow.postMessage({html:${js(current.html)}}, '*', [channel.port2]);
+      frame.contentWindow.postMessage({html:${js(current.html)},names:${js(JSON.parse(current.events))}}, '*', [channel.port2]);
     });
     frame.src = ${js(frameOrigin + '/frame')};
   `);

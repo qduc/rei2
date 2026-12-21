@@ -118,4 +118,6 @@ CREATE TABLE feedback (
   created INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX recent_feedback ON feedback(surface,created);
+`, `
+ALTER TABLE work ADD COLUMN interruption TEXT CHECK (interruption IN ('pause','stop'));
 `];

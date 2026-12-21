@@ -2,12 +2,12 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { Item, ItemId, TurnEvent } from '@qduc/agent-core';
 import { utf8Prefix } from './bytes.ts';
 import { credential } from './config.ts';
-import { PolicyError, safeMessage, StorageError } from './errors.ts';
+import { InputError, PolicyError, safeMessage, StorageError } from './errors.ts';
 import { runOnce } from './runtime/turn.ts';
 import { createModel } from './runtime/model.ts';
 import type { Store } from './state/db.ts';
 import { reserveAttempt, spend } from './state/ledger.ts';
-import { finishWork, operator, recover, startWork, type Work } from './state/work.ts';
+import { finishWork, getWork, operator, recover, startWork, type Work } from './state/work.ts';
 import { canvasTurn } from './tools/canvas.ts';
 import { researchTools } from './tools/research.ts';
 
@@ -22,12 +22,12 @@ function context(store: Store, work: Work) {
     if (work.mission) {
       instructions.push('Mission: ' + store.one<{text: string}>('SELECT text FROM missions WHERE id=?', work.mission).text);
     }
-    instructions.push('You may pursue a useful next question with schedule_wake. Without a wake you sleep until new input.');
+    instructions.push('You may pursue a useful next question with schedule_wake. A stated plan has no effect without a successful tool call. Without a wake you sleep until new input.');
     instructions.push('Keep useful evidence. Cite evidence by ID. Current UTC time: ' + new Date().toISOString());
     // Small, bounded working context. Full evidence and earlier notes remain
     // independently addressable when the context window rolls over.
     const recent = store.all<Work>(`SELECT * FROM work WHERE mission IS ? AND status='completed'
-      AND kind NOT IN ('surface','once') ORDER BY finished DESC,id DESC LIMIT 3`, work.mission);
+      AND kind NOT IN ('surface','feedback','once') ORDER BY finished DESC,id DESC LIMIT 3`, work.mission);
     for (const previous of recent.reverse()) {
       if (!previous.output) continue;
       history.push({ type: 'summary', id: ('previous-' + previous.id) as ItemId, replaces: [],
@@ -59,16 +59,10 @@ export async function executeWork(store: Store, work: Work, shutdown: AbortSigna
   const timeout = AbortSignal.timeout(ms);
   const signal = AbortSignal.any([shutdown, timeout, controller.signal]);
   const watch = setInterval(() => {
-    try { if (operator(store).mode !== 'ready') controller.abort(); }
+    try { if (operator(store).mode !== 'ready' || getWork(store, work.id)?.interruption) controller.abort(); }
     catch (error) { fault(error); }
   }, 250);
-  let text = '';
-  function accept(event: TurnEvent) {
-    if (event.type === 'item') {
-      const item = event.item;
-      if (item.type === 'assistant_message') text = item.content.map(part => part.type === 'text' ? part.text : '').join('');
-      if (item.type === 'tool_call') text = '';
-    }
+  function accept(event: TurnEvent, text: string) {
     if (event.type === 'item' || event.type === 'history_replaced' || event.type === 'usage' ||
         event.type === 'interaction_required' || event.type === 'budget_required' || event.type === 'turn_ended') {
       const data = event.type === 'turn_ended' ? { ...event, text } : event;
@@ -105,11 +99,18 @@ export async function executeWork(store: Store, work: Work, shutdown: AbortSigna
       'blocked' : interrupted ? 'cancelled' : 'failed', reason, completed ? output.text : null, retry);
     const used = spend(store, work.id);
     const evidence = store.all<{id: number; digest: string}>('SELECT id,digest FROM evidence WHERE work=? ORDER BY id', work.id);
-    return { id: work.id, state, reason, text: completed ? output.text : '', calls: output.calls,
+    const saved = getWork(store, work.id)!;
+    return { id: work.id, state, reason: saved.reason, text: saved.output ?? '', calls: output.calls,
       usage: { requests: used.runCalls, tokens: used.runTokens, micros: used.runMicros }, evidence };
   } catch (error) {
     // Fail closed on journal/ledger errors. Recovery inspects any unfinished
     // action under the next worker lease before admitting new work.
+    if (error instanceof InputError || error instanceof PolicyError) {
+      const state = finishWork(store, work, 'blocked', error.message, null);
+      const used = spend(store, work.id);
+      return { id: work.id, state, reason: error.message, text: '', calls: [], evidence: [],
+        usage: { requests: used.runCalls, tokens: used.runTokens, micros: used.runMicros } };
+    }
     if (error instanceof StorageError) throw error;
     throw new StorageError('Worker stopped before committing progress');
   } finally {

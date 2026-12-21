@@ -10,7 +10,7 @@ export interface TurnInput {
   tools: Tool[];
   history?: Item[];
   signal: AbortSignal;
-  accept: (event: TurnEvent) => void;
+  accept: (event: TurnEvent, text: string) => void;
 }
 
 export interface TurnOutput {
@@ -52,7 +52,7 @@ export async function runOnce(input: TurnInput): Promise<TurnOutput> {
     for await (const { event, token } of handle.events) {
       if (!failed) {
         try {
-          input.accept(event);
+          input.accept(event, text);
         } catch (error) {
           failed = true;
           failure = error;

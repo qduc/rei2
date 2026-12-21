@@ -45,14 +45,11 @@ test('cleared file creates an isolated canvas; feedback coalesces and versions c
       case 3: return call('publish_surface', {
         title: 'Public data', html: `<button onclick="rei2.emit('slider',7)">PUBLIC ROWS</button>`, events: ['slider', 'toggle'],
       }, 'publish-1');
-      case 4: return answer('Published version one.');
-      case 5: return call('publish_surface', {
+      case 4: return call('publish_surface', {
         title: 'Updated public data', html: `<button onclick="rei2.emit('slider',8)">Updated PUBLIC ROWS</button>`, events: ['slider', 'toggle'],
       }, 'publish-2');
-      case 6: return answer('Updated the page from feedback.');
-      case 7: return call('activate_version', { version: 1 }, 'rollback');
-      case 8: return answer('Restored the earlier version.');
-      case 9: return call('activate_version', { version: null }, 'withdraw');
+      case 5: return call('activate_version', { version: 1 }, 'rollback');
+      case 6: return call('activate_version', { version: null }, 'withdraw');
       default: return answer('Withdrew the page.');
     }
   });
@@ -88,7 +85,7 @@ test('cleared file creates an isolated canvas; feedback coalesces and versions c
   assert.equal(feedback.kind, 'feedback');
   assert.equal((await executeWork(store, feedback, new AbortController().signal)).state, 'completed');
   assert.equal(page(store, 1)?.id, 2);
-  assert.match(requests[5]!.messages.map(message => message.content ?? '').join('\n'), /slider/);
+  assert.match(requests[4]!.messages.map(message => message.content ?? '').join('\n'), /slider/);
 
   assert.throws(() => interact(store, 1, { id: randomUUID(), version: 1, name: 'slider', value: 0.2 }), /Unknown event or inactive version/);
   for (const expectedVersion of [1, null] as const) {

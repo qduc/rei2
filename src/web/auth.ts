@@ -11,7 +11,8 @@ export interface Keys {
 export function loadKeys(): Keys {
   const keys = { read: credential('read'), control: credential('control'), viewer: credential('viewer') };
   const present = Object.values(keys).filter((key): key is string => !!key);
-  if (!present.length || present.some(key => !/^[\w.-]{32,256}$/.test(key)) || new Set(present).size !== present.length) {
+  if (!present.length || present.some(key => !/^[\w.-]{32,256}$/.test(key)) || new Set(present).size !== present.length ||
+      present.includes(credential('model') ?? '')) {
     throw new PolicyError('HTTP requires distinct, randomly generated keys of 32–256 URL-safe characters');
   }
   return keys;

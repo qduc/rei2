@@ -106,9 +106,27 @@ test('only the viewer can reach private work and only declared observations cros
   const withdrawn = await page.request.get(origin + '/s/' + source);
   assert.equal(withdrawn?.status(), 404);
   setActive(store, source, version);
+  assert.equal(errors.length, 0);
+  requestSurface(store, source);
+  const broken = startWork(store)!;
+  publish(store, broken, {
+    title: 'Broken example',
+    html: `<script>throw new TypeError('sensitive marker')</script>`,
+    events: [],
+  });
+  finishWork(store, broken, 'completed', null, 'ready');
+  const diagnostic = page.waitForResponse(response => response.url().endsWith('/events'));
+  await page.goto(origin + '/s/' + source);
+  assert.equal((await diagnostic).status(), 200);
+  const observation = recentFeedback(store, source).at(-1)!;
+  assert.equal(observation.name, '_TypeError');
+  assert.equal(typeof observation.value, 'number');
+  assert.equal(JSON.stringify(observation).includes('sensitive marker'), false);
+  assert.ok(errors.some(message => message.includes('sensitive marker')));
+  errors.length = 0;
   await page.goto(origin);
   await page.getByRole('button', { name: 'Sign out' }).click();
   await page.getByLabel('Private access key').waitFor();
   assert.equal((await page.request.get(origin + '/s/' + source))?.status(), 401);
-  assert.deepEqual(errors, []);
+  assert.equal(errors.length, 0);
 });

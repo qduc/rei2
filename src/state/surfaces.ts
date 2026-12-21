@@ -13,8 +13,9 @@ export const bundle = z.strictObject({
   draft: z.boolean().optional(),
 });
 
+const diagnostic = z.enum(['_TypeError', '_SyntaxError', '_ReferenceError', '_ScriptError', '_InvalidEvent']);
 const event = z.strictObject({
-  id: z.uuid(), version: id, name,
+  id: z.uuid(), version: id, name: z.union([name, diagnostic]),
   value: z.union([z.boolean(), z.number().min(-1e12).max(1e12)]),
 });
 export interface Page {
@@ -92,8 +93,17 @@ export function interact(store: Store, surface: number, raw: unknown) {
   return store.transaction(() => {
     const now = Date.now();
     const current = page(store, surface);
-    if (current?.id !== input.version || !(JSON.parse(current.events) as string[]).includes(input.name)) {
+    const error = input.name.startsWith('_');
+    if (current?.id !== input.version || (!error && !(JSON.parse(current.events) as string[]).includes(input.name))) {
       throw new InputError('Unknown event or inactive version');
+    }
+    if (error) {
+      if (!Number.isInteger(input.value) || Number(input.value) < 0 || Number(input.value) > 100000) {
+        throw new InputError('Invalid diagnostic');
+      }
+      if (store.get("SELECT event FROM feedback WHERE version=? AND substr(name,1,1)='_'", input.version)) {
+        return { accepted: false };
+      }
     }
     if (store.get('SELECT event FROM feedback WHERE event=?', input.id)) return { accepted: false };
     store.ensureCapacity();
@@ -103,7 +113,10 @@ export function interact(store: Store, surface: number, raw: unknown) {
     const due = now + Math.max(10, store.config.limits.minWakeSeconds) * 1000;
     const end = store.config.trialEndsAt;
     if (!existing && operator(store).mode === 'ready' && end && due < Date.parse(end)) {
-      enqueue(store, 'feedback', String(surface), due);
+      const source = store.one<Work>('SELECT * FROM work WHERE id=?', current.work);
+      if (!error || source.depth < store.config.limits.maxConsecutiveWakes) {
+        enqueue(store, 'feedback', String(surface), due, error ? source : undefined);
+      }
     }
     return { accepted: true };
   });

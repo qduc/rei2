@@ -1,5 +1,6 @@
-import { readFileSync } from 'node:fs';
-import { isAbsolute, join } from 'node:path';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { InputError } from './errors.ts';
 import { z } from 'zod';
 
 const absolute = z.string().max(4096).refine(p => isAbsolute(p) && !p.includes('\0'), 'Expected an absolute path');
@@ -89,12 +90,53 @@ export type Config = z.infer<typeof configSchema>;
 export type ModelConfig = Config['model'];
 export type Limits = Config['limits'];
 
+// Resolve existing ancestors even on first boot, before SQLite creates its
+// directory. Never let a read grant cover known state, config or credentials.
+function physical(path: string): string {
+  let parent = resolve(path);
+  const suffix: string[] = [];
+  for (;;) {
+    try { return join(realpathSync(parent), ...suffix); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || parent === sep) {
+        throw new InputError('Cannot resolve configured paths');
+      }
+      suffix.unshift(basename(parent));
+      parent = dirname(parent);
+    }
+  }
+}
+
+function contains(parent: string, path: string) {
+  const child = relative(parent, path);
+  return child !== '..' && !child.startsWith('..' + sep) && !isAbsolute(child);
+}
+
+export function checkPaths(config: Config, file: string, credentials?: string) {
+  if (!config.readRoot) return;
+  const root = physical(config.readRoot);
+  if (root !== resolve(config.readRoot) || !statSync(root, { throwIfNoEntry: false })?.isDirectory()) {
+    throw new InputError('Use a dedicated input directory without symlinks');
+  }
+  const protectedPaths = [config.stateDir, file];
+  if (credentials) protectedPaths.push(credentials);
+  if (config.execution?.kind === 'ssh') protectedPaths.push(config.execution.identity, config.execution.knownHosts);
+  for (const path of protectedPaths) {
+    const target = physical(path);
+    if (contains(root, target) || contains(target, root)) throw new InputError('Read grant overlaps a protected path');
+  }
+}
+
 export function loadConfig(): Config {
   const path = process.env.REI_CONFIG;
-  if (!path) throw new Error('Set REI_CONFIG to the JSON configuration file');
-  const result = configSchema.safeParse(JSON.parse(readFileSync(path, 'utf8')));
-  if (!result.success) throw new Error('Invalid configuration fields: ' +
+  if (!path) throw new InputError('Set REI_CONFIG to the JSON configuration file');
+  let data: unknown;
+  try { data = JSON.parse(readFileSync(path, 'utf8')); }
+  catch { throw new InputError('Cannot read a JSON configuration from REI_CONFIG'); }
+  const result = configSchema.safeParse(data);
+  if (!result.success) throw new InputError('Invalid configuration fields: ' +
     result.error.issues.map(issue => issue.path.join('.') || 'root').join(', '));
+  checkPaths(result.data, path, process.env.CREDENTIALS_DIRECTORY);
   return result.data;
 }
 

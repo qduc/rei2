@@ -23,6 +23,7 @@ export interface Work {
   reason: string | null;
   attempts: number;
   depth: number;
+  interruption: 'pause' | 'stop' | null;
 }
 
 export const requestId = z.string().regex(/^[a-zA-Z0-9._-]{1,128}$/);
@@ -43,10 +44,13 @@ export function enqueue(store: Store, kind: Kind, text: string, due: number, par
   const { count } = store.one<{count: number}>("SELECT count(*) AS count FROM work WHERE status='queued'");
   if (count >= 100) throw new PolicyError('Inbox full');
   const depth = parent ? parent.depth + 1 : 0;
+  // A published version can receive feedback even if the process died
+  // before its creator's final receipt. Keep its generation limit only.
+  const dependsOn = kind === 'feedback' ? null : parent?.id ?? null;
   if (depth > store.config.limits.maxConsecutiveWakes) throw new PolicyError('Autonomous wake limit reached');
   return Number(store.run(`INSERT INTO work(kind,prompt,mission,parent,due,created,status,depth)
     VALUES(?,?,?,?,?,?,'queued',?)`, kind, text, kind === 'once' ? null : operator(store).mission,
-    parent?.id ?? null, due, Date.now(), depth).lastInsertRowid);
+    dependsOn, due, Date.now(), depth).lastInsertRowid);
 }
 
 export function command(store: Store, actor: string, action: Command, request: string = randomUUID()): Receipt {
@@ -74,6 +78,11 @@ export function command(store: Store, actor: string, action: Command, request: s
       work = enqueue(store, data.type, data.text, now);
     } else {
       const mode = data.type === 'resume' ? 'ready' : data.type === 'stop' ? 'stopped' : 'paused';
+      // A fast resume cannot erase an interruption that the active worker
+      // hasn't observed yet. A stop always takes precedence over a pause.
+      if (data.type !== 'resume') {
+        store.run("UPDATE work SET interruption=? WHERE status='running' AND interruption IS NOT 'stop'", data.type);
+      }
       store.run('UPDATE operator SET mode=?,changed=?,reason=?', mode, now, 'Operator ' + data.type);
     }
     const receipt = { request, mode: operator(store).mode, ...(work ? { work } : {}) };
@@ -87,7 +96,8 @@ export function status(store: Store) {
   const { limits, trialEndsAt } = store.config;
   const used = spend(store);
   const current = operator(store);
-  const projection = 'id,kind,status,attempts,created,due,started,finished,reason';
+  const projection = `id,kind,status,attempts,created,due,started,finished,reason,interruption,
+    CASE WHEN kind='wake' THEN prompt END AS wakeReason`;
   const next = store.get<Partial<Work>>(`SELECT ${projection} FROM work WHERE status='queued' ORDER BY due,id LIMIT 1`);
   const active = store.get<Partial<Work>>(`SELECT ${projection} FROM work WHERE status='running'`);
   const last = store.get<Partial<Work>>(`SELECT ${projection} FROM work WHERE finished IS NOT NULL ORDER BY finished DESC,id DESC LIMIT 1`);
@@ -121,7 +131,7 @@ export function startWork(store: Store, once?: string): Work | undefined {
     const id = once ? enqueue(store, 'once', instruction.parse(once), now) :
       store.get<{id: number}>(`SELECT id FROM work WHERE ${eligible} ORDER BY due,id LIMIT 1`, now)?.id;
     if (!id) return;
-    store.run("UPDATE work SET status='running',started=?,attempts=attempts+1,reason=NULL WHERE id=?", now, id);
+    store.run("UPDATE work SET status='running',started=?,attempts=attempts+1,reason=NULL,interruption=NULL WHERE id=?", now, id);
     return getWork(store, id);
   });
 }
@@ -130,6 +140,13 @@ export function finishWork(store: Store, work: Work, state: 'completed' | 'faile
   reason: string | null, output: string | null, retry = false) {
   store.assertWorker();
   return store.transaction(() => {
+    const interruption = getWork(store, work.id)?.interruption;
+    if (interruption === 'stop' || (interruption === 'pause' && state !== 'completed')) {
+      state = 'cancelled';
+      reason = interruption === 'stop' ? 'Operator stopped work' : 'Operator paused work';
+      retry = interruption === 'pause';
+      output = null;
+    }
     const pending = store.get('SELECT id FROM actions WHERE work=? AND result IS NULL', work.id);
     if (pending) { state = 'blocked'; reason = 'Uncertain tool outcome. Operator review required'; }
     const retrying = !pending && retry && work.kind !== 'once' && work.attempts < store.config.limits.maxAttempts;

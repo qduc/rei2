@@ -54,6 +54,22 @@ sudo cat /etc/rei2/config.json | jq --argjson port "$port" --arg user "$user" --
   '.execution={ kind:"ssh", allowEvidence:true, host:"127.0.0.1", port:$port, user:$user, identity:($dir+"/job"), knownHosts:($dir+"/known_hosts") }' > "$config"
 sudo install -m 0640 -o root -g rei2 "$config" /etc/rei2/config.json
 sudo rei2 doctor | jq -e '.execution=="ssh" and .inferenceTested==false'
+# A configured runner may be slower to start than the research service.
+sudo install -D -m 0644 /opt/rei2/current/deploy/preflight.conf /etc/systemd/system/rei2.service.d/preflight.conf
+sudo systemctl daemon-reload
+sudo systemctl show -p ExecStartPre rei2.service | grep -F 'dist/cli.js doctor'
+# An unavailable host pin must stop startup before the queued item is taken.
+bad="$RUNNER_TEMP/rei2-no-pin.json"
+jq '.execution.knownHosts += ".missing"' "$config" >"$bad"
+sudo install -m 0640 -o root -g rei2 "$bad" /etc/rei2/config.json
+if sudo systemctl start rei2.service; then
+  echo 'Preflight admitted work without a trusted runner.' >&2
+  exit 1
+fi
+sudo systemctl stop rei2.service
+sudo rei2 status | jq -e '.pending==1 and .spending.calls==0 and .mode=="paused"'
+sudo systemctl reset-failed rei2.service
+sudo install -m 0640 -o root -g rei2 "$config" /etc/rei2/config.json
 REI2_TEST_INSTALL=1 node --test --test-timeout=120000 tests/installed.integration.ts
 if sudo journalctl -u rei2.service | grep -q private-ci-fixture; then
   echo 'Private prompt leaked to the journal.' >&2

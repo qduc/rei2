@@ -101,6 +101,18 @@ The dedicated test engine has no bridge, port publishing or IP forwarding. The f
 
 Use the forced command for separate supervisor and runner accounts, even on a single isolated rehearsal VPS. This avoids sharing the Docker socket with the supervisor.
 
+## Startup after a reboot
+
+The user manager, Docker engine and SSH daemon start independently. A socket can exist before the engine can run a job. If research depends on the runner, install the optional [preflight drop-in](../deploy/preflight.conf) while the worker is stopped. It runs `doctor` with the service identity and credentials before starting the worker. This includes a fixed synthetic job whenever execution is configured. There is no inference during this check.
+
+```sh
+sudo install -D -m 0644 /opt/rei2/current/deploy/preflight.conf /etc/systemd/system/rei2.service.d/preflight.conf
+sudo systemctl daemon-reload
+sudo systemctl show -p ExecStartPre rei2.service
+```
+
+A failed check leaves the worker and HTTP gateway offline. Systemd retries within the unit's start limits. Use the local CLI and journal to inspect failures. After fixing the cause, run `sudo rei2 doctor` and `sudo systemctl reset-failed rei2.service` before restarting. Review the copied drop-in on upgrades. Omit it if the gateway must remain available when an optional runner is down. In that case, a job with an uncertain outcome may block for operator review.
+
 ## Verify the grant
 
 Stop the worker, run `sudo rei2 doctor` and require `execution` to match the configured target. Doctor runs a fixed probe in the sandbox. It also exercises the sealed input path with synthetic data when `allowEvidence` is enabled. During a bounded rehearsal, check the tool through the actual hardened service as well. Confirm the job can compute, sees only loopback, cannot write the root filesystem and cannot see a prior job's scratch files. If the target is unavailable, leave execution disabled while investigating. Never substitute a direct shell on the supervisor.

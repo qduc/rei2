@@ -68,7 +68,6 @@ if sudo systemctl start rei2.service; then
 fi
 sudo systemctl stop rei2.service
 sudo rei2 status | jq -e '.pending==1 and .spending.calls==0 and .mode=="paused"'
-sudo systemctl reset-failed rei2.service
 sudo install -m 0640 -o root -g rei2 "$config" /etc/rei2/config.json
 REI2_TEST_INSTALL=1 node --test --test-timeout=120000 tests/installed.integration.ts
 if sudo journalctl -u rei2.service | grep -q private-ci-fixture; then

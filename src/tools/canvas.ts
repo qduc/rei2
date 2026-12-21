@@ -25,17 +25,20 @@ const revision = z.strictObject({
 // Show a bounded literal example from the editor's own page. A nearby
 // fragment is a hint only. It can never authorize a replacement.
 function mismatchHint(html: string, before: string) {
+  const trimmed = before.trim();
+  if (trimmed && trimmed !== before && html.includes(trimmed) && html.indexOf(trimmed) === html.lastIndexOf(trimmed)) {
+    const leading = before.length - before.trimStart().length;
+    const trailing = before.length - before.trimEnd().length;
+    const exact = trimmed.length <= 140 ? ' Exact source: ' + JSON.stringify(trimmed) + '.' : '';
+    return ' Check whitespace.' + exact + ' The before string matches exactly once after removing ' +
+      leading + ' leading and ' + trailing + ' trailing whitespace characters. Retry without them.';
+  }
   const first = before.split('\n', 1)[0];
   const at = html.indexOf(first);
   if (first.trim() && at >= 0 && at === html.lastIndexOf(first)) {
     let n = first.length;
     while (n < before.length && before[n] === html[at + n]) n++;
     return ' First difference near ' + JSON.stringify(html.slice(at + Math.max(0, n - 35), at + n + 65)) + '.';
-  }
-  const trimmed = before.trim();
-  if (trimmed && trimmed !== before && trimmed.length <= 140 &&
-      html.includes(trimmed) && html.indexOf(trimmed) === html.lastIndexOf(trimmed)) {
-    return ' Check whitespace. Exact source: ' + JSON.stringify(trimmed) + '.';
   }
   const fragments = before.slice(0, 512).split(/[\s;'`"]+/).filter(part => part.length >= 6);
   for (const part of fragments.sort((a, b) => b.length - a.length).slice(0, 8)) {

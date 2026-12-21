@@ -28,9 +28,8 @@ The demonstrations used synthetic records and disposable infrastructure. Real in
 
 ### Applying changes safely
 
-- [Ubuntu CI](https://github.com/qduc/rei2/actions/runs/50880398054) built the same archive as the independent local build of [802fb78](https://github.com/qduc/rei2/commit/802fb78bb1883d0f880effdd118af02a2ae400c0). Both produced SHA-256 `7a3e375c702a7707bd99600675f72910b69a29fe7ed2653e8f273f83fb4f5faa`. Use the checksum of the chosen release for deployment.
-- [An independent rebuild](https://github.com/qduc/rei2/actions/runs/50890308503) also matched the local archive of [716e534](https://github.com/qduc/rei2/commit/716e534e66005fd6c48029aef9812bb830ef6dd3). It checked installer refusal during startup and active service, preservation of a UTF-8 byte order mark and exact reconstruction of a 98,310-byte work result through MCP.
-- [Ubuntu CI](https://github.com/qduc/rei2/actions/runs/50905958826) and the independent local build of [26c18a7](https://github.com/qduc/rei2/commit/26c18a76946be07065a0677763aa89a8d82bb894) produced SHA-256 `474bd3c383ee00ed1aae760a8d251f58752a81e39863969bab02da171f9f2685`. CI passed 106 default tests and 11 integration tests, including real Chromium, HTTPS retrieval and forced SSH execution.
+- [Ubuntu CI](https://github.com/qduc/rei2/actions/runs/50924052684) and the separate local build of [f4d0720](https://github.com/qduc/rei2/commit/f4d0720321ae8747cec2ed84a02533850ca68c2e) produced the same archive, SHA-256 `ce858ae540801f923316038d7283d3bcd71f8f4beb45f6ae5a22f0f174c6bafa`. CI passed 114 default and 11 integration tests. Local builds on Node 24.15.0 and 24.22.3 produced byte-identical runtime files. Both passed the default tests, the Chromium check and the packaged CLI startup check. Always use the checksum for the exact revision selected for deployment.
+- An [earlier installation rehearsal](https://github.com/qduc/rei2/actions/runs/50890308503) also checked installer refusal during startup and active service, preservation of a UTF-8 byte order mark and exact reconstruction of a 98,310-byte work result through MCP.
 - A cold boot showed that the rootless Docker socket could appear before the engine accepted jobs. The optional [startup probe](../deploy/preflight.conf) tests a real job. CI removed the SSH host pin, confirmed startup failed with one paused item and zero model calls, then restored the pin and completed a calculation under systemd.
 - Revoking a canvas file clearance while work is queued now [blocks that design](../tests/canvas.test.ts) on restart before any new model call. Explicit local approval of the retained snapshot still works.
 
@@ -89,6 +88,20 @@ We restored the ten-row Python run into separate copies with fresh viewer and MC
 - On [e1d90d2](https://github.com/qduc/rei2/commit/e1d90d2b351dc44be9c88271434e79600ae2e72d), the model twice selected the experiment. The host denied it and blocked the repeated request. No page appeared.
 - With [source types shown alongside IDs](https://github.com/qduc/rei2/commit/c9af92a63b261b3f9e2ac0b0b7eebfd11aeb8a8d), it chose the permitted file. The resulting page assumed a missing chart library. A script error masked a 248-pixel overflow on a 360-pixel screen. The repair still produced an empty chart. The authenticated reader could independently retrieve both original sources and confirm the two timing means.
 - The [viewer and feedback tests](https://github.com/qduc/rei2/actions/runs/50904092620) now cover separate script and layout diagnostics on the same version. Chromium reported three problems in one page load. A reload added no duplicates. A burst of 25 interactions did not displace the diagnostics. Only the first diagnostic on a version may trigger an automatic review.
+
+### Checking the result of an interaction
+
+On [0f5232e](https://github.com/qduc/rei2/commit/0f5232ef9f930ea9b30e6a497a59ffc5aa6fda72), the same model published ten bars from the cleared CSV and declared two controls. Chromium checked the rendered bars against individual source rows. At widths of 360 and 1,080 pixels, all ten heights matched the measurements proportionally. One bar extended outside the plot. Choosing Iris showed five rows. Adding Yes showed eight rows across both methods. Only samples 1, 6, 7 and 9 matched both filters.
+
+The model tried the same nonexistent source edit twice and the worker stopped that turn. A [revised editor](https://github.com/qduc/rei2/commit/61e0df01e6e4c1e3928988ae7f92dca834da44fb) could return a bounded excerpt near a failed match. We restored the snapshot from just before review, verified that the source, page and two events matched, and requested a fresh review locally. The editor still required an exact match. The second attempt fixed the bar placement at both widths. The filter error remained.
+
+Two fresh selections triggered an automatic review. The model inserted a `//` comment into a single-line script, hiding the drawing code and both event handlers. Chromium showed no bars and reported no script error. Selecting Iris sent no event. The operator rolled back. The new [publication check](../tests/hook.test.ts) parsed 14 retained pages without executing their scripts. It detected inline calls in 13 and rejected the revision that hid the handlers. A syntactically valid call still cannot prove that a chart works.
+
+### A version-specific operator report
+
+A numeric click records the choice but leaves the observed problem unstated. The [local review command](https://github.com/qduc/rei2/commit/7f840756bee257eabd163ab9a4a6709f9870d87d) lets the operator report a problem with one active version. It cannot send arbitrary text from a visitor or grant a new capability. The [tests](../tests/review-cli.test.ts) also cover a report submitted while paused.
+
+We restored the snapshot taken after the two interactions with version 2. The previous queued review was blocked during restore. An operator reported that Iris and Yes together displayed eight bars instead of four and that the menus had no labels. A repeated submission while stopped returned the same work ID. The model then tried to combine the conditions but supplied eight extra leading spaces. It repeated a rejected edit. The worker blocked the turn after three model requests, keeping version 2 active. The error hint for whitespace used to disappear for snippets longer than 140 characters.
 
 ## What the checks exposed
 

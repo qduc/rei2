@@ -224,6 +224,19 @@ test('targeted edits require unique literal matches, preserve dollar signs and c
   assert.throws(() => editDocument('x', [{ before: 'x', after: 'é'.repeat(33_000) }]), /too large/);
 });
 
+test('an indented long edit gets exact whitespace counts without echoing or applying the change', () => {
+  const code = 'let values = [' + '1,'.repeat(200) + '9];';
+  const edit = { before: '        ' + code + '\r\n', after: 'let values = [];' };
+  assert.throws(() => editDocument(code, [edit]), error => {
+    const message = String(error);
+    assert.match(message, /No edits were saved.*8 leading and 2 trailing/);
+    assert.ok(!message.includes(code));
+    return true;
+  });
+  assert.throws(() => editDocument(code + code, [edit]), error => !String(error).includes('Check whitespace'));
+  assert.equal(editDocument(code, [{ ...edit, before: code }]), edit.after);
+});
+
 test('a near miss for a JavaScript style edit stays bounded and offers the actual property', () => {
   const actual = 'el.style.left = `${barX(i)}px`;';
   const html = `<script>${actual}\n${' '.repeat(350)}DISTANT_TEXT</script>`;

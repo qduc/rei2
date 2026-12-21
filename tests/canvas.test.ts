@@ -135,6 +135,9 @@ test('general work cannot request a canvas for a note or uncleared file', async 
 test('targeted edits require unique literal matches, preserve dollar signs and cap the result', () => {
   assert.throws(() => editDocument('XX', [{ before: 'X', after: 'Y' }]), /match exactly once/);
   assert.throws(() => editDocument('X', [{ before: 'missing', after: 'Y' }]), /match exactly once/);
+  assert.throws(() => editDocument('first line\n}\nlast', [{ before: 'first line\nlast', after: 'Y' }]),
+    /No match.*shorter.*First difference.*}/);
+  assert.throws(() => editDocument('XX', [{ before: 'X', after: 'Y' }]), /Multiple matches/);
   assert.equal(editDocument('a$b', [{ before: '$', after: '$&' }]), 'a$&b');
   assert.throws(() => editDocument('x', [{ before: 'x', after: 'é'.repeat(33_000) }]), /too large/);
 });

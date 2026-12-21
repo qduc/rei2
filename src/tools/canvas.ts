@@ -24,8 +24,22 @@ const revision = z.strictObject({
 export function editDocument(html: string, edits: z.infer<typeof revision>['edits']) {
   for (const [index, { before, after }] of edits.entries()) {
     const i = html.indexOf(before);
-    if (i < 0 || i !== html.lastIndexOf(before)) {
-      throw new InputError('Edit ' + (index + 1) + ' must match exactly once. Include unique surrounding text.');
+    const prefix = 'Edit ' + (index + 1) + ' must match exactly once. ';
+    if (i < 0) {
+      // A missed line in a long replacement is easy to overlook in JSON.
+      // Give the editor a small, literal excerpt from its own document.
+      const first = before.split('\n', 1)[0];
+      const at = html.indexOf(first);
+      let hint = '';
+      if (first.trim() && at >= 0 && at === html.lastIndexOf(first)) {
+        let n = first.length;
+        while (n < before.length && before[n] === html[at + n]) n++;
+        hint = ' First difference near ' + JSON.stringify(html.slice(at + Math.max(0, n - 35), at + n + 65)) + '.';
+      }
+      throw new InputError(prefix + 'No match. Try shorter, single-line edits. Do not repeat this edit.' + hint);
+    }
+    if (i !== html.lastIndexOf(before)) {
+      throw new InputError(prefix + 'Multiple matches. Include unique surrounding text.');
     }
     html = html.slice(0, i) + after + html.slice(i + before.length);
     if (Buffer.byteLength(html) > 64_000) throw new InputError('Document too large');
@@ -43,7 +57,7 @@ export function canvasTurn(ctx: Context) {
   const active = page(store, surface);
   const instructions = [
     'You are Rei2. Present the supplied data on your own private website.',
-    active ? 'Use revise_surface for targeted changes. Copy each before string exactly from currentPage, including whitespace.' :
+    active ? 'Use revise_surface for targeted changes. Prefer several short, unique edits over one large replacement. Copy each before string exactly from currentPage, including whitespace.' :
       'Use publish_surface. Write the actual self-contained responsive HTML, CSS and JavaScript in html. Never pass raw input through.',
     'Choose the presentation. Include a working interactive control. No external network, forms, storage or navigation.',
     'Call window.rei2.emit(name, value) directly from a click, input, change, pointerup or keydown handler. Declare each name in events.',
@@ -99,7 +113,7 @@ export function canvasTurn(ctx: Context) {
   ];
   if (active) {
     tools.unshift(tool(ctx, 'revise_surface',
-      'Edit the current HTML and publish a new version. Supply ordered exact before/after text replacements. Keep the title and event names unless changing them.',
+      'Edit the current HTML and publish a new version. Supply ordered exact before/after text replacements. Change only the necessary lines. Keep the title and event names unless changing them.',
       revision, async input => ({
         commit: () => {
           checkVersion();

@@ -21,7 +21,10 @@ export function researchTools(ctx: Context): Tool[] {
       z.strictObject({ path: z.string().min(1).max(512) }), async ({ path }, signal) => {
         try {
           const content = await readText(readRoot, path, limits.toolBytes, signal);
-          return { output: content, evidence: { kind: 'file', title: path, source: { path }, content } };
+          const http = store.config.http;
+          const canvasCleared = !!http?.frameOrigin && http.canvasFiles.includes(path);
+          const source = { path, ...(canvasCleared ? { canvasCleared } : {}) };
+          return { output: content, evidence: { kind: 'file', title: path, source, content } };
         } catch { throw new InputError('File unavailable or denied by policy'); }
       }));
   }

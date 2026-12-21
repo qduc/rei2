@@ -8,7 +8,7 @@ import { runJob } from './tools/jobs.ts';
 import { loadKeys } from './web/auth.ts';
 import { Store } from './state/db.ts';
 import { evidence, findings, listEvidence } from './state/evidence.ts';
-import { pages, requestSurface, setActive } from './state/surfaces.ts';
+import { disableSurface, pages, recentFeedback, requestSurface, setActive, versions } from './state/surfaces.ts';
 import { command, getWork, instruction, status } from './state/work.ts';
 import { startHttp } from './web/http.ts';
 import { once, worker } from './worker.ts';
@@ -60,7 +60,14 @@ async function main() {
       case 'pause': case 'resume': case 'stop':
         print(command(store, 'local', { type: action }, arg));
         break;
-      case 'pages': print(pages(store)); break;
+      case 'pages': {
+        if (!arg) { print(pages(store)); break; }
+        const id = z.coerce.number().int().positive().parse(arg);
+        const surface = store.get('SELECT id,active,enabled FROM surfaces WHERE id=?', id);
+        if (!surface) throw new InputError('Unknown surface');
+        print({ surface, versions: versions(store, id), feedback: recentFeedback(store, id) });
+        break;
+      }
       case 'share': {
         const id = z.coerce.number().int().positive().parse(arg);
         print({ work: store.transaction(() => requestSurface(store, id)) });
@@ -70,9 +77,7 @@ async function main() {
         const id = z.coerce.number().int().positive().parse(arg);
         store.transaction(() => {
           if (action === 'disable') {
-            store.run('UPDATE surfaces SET enabled=0,active=NULL WHERE id=?', id);
-            store.run("UPDATE work SET status='cancelled',finished=? WHERE status='queued' AND kind IN ('surface','feedback') AND prompt=?",
-              Date.now(), String(id));
+            disableSurface(store, id);
           } else {
             if (action === 'activate') store.run('UPDATE surfaces SET enabled=1 WHERE id=?', id);
             setActive(store, id, action === 'withdraw' ? null : z.coerce.number().int().positive().parse(process.argv[4]));

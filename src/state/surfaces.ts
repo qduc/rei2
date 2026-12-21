@@ -13,7 +13,7 @@ export const bundle = z.strictObject({
   draft: z.boolean().optional(),
 });
 
-const diagnostic = z.enum(['_TypeError', '_SyntaxError', '_ReferenceError', '_ScriptError', '_InvalidEvent']);
+const diagnostic = z.enum(['_TypeError', '_SyntaxError', '_ReferenceError', '_ScriptError', '_InvalidEvent', '_CollapsedHeight']);
 const event = z.strictObject({
   id: z.uuid(), version: id, name: z.union([name, diagnostic]),
   value: z.union([z.boolean(), z.number().min(-1e12).max(1e12)]),
@@ -39,6 +39,20 @@ export function pages(store: Store) {
     WHERE s.enabled=1 ORDER BY v.id DESC LIMIT 100`);
 }
 
+export function versions(store: Store, surface: number, limit = 100) {
+  return store.all<Pick<Page, 'id' | 'title' | 'created' | 'work'>>(
+    'SELECT id,title,created,work FROM versions WHERE surface=? ORDER BY id DESC LIMIT ?', surface, limit);
+}
+
+export function disableSurface(store: Store, surface: number) {
+  const update = store.run('UPDATE surfaces SET enabled=0,active=NULL WHERE id=?', surface);
+  if (!update.changes) throw new InputError('Unknown surface');
+  store.run(`UPDATE work SET status='cancelled',finished=?,reason='Surface disabled'
+    WHERE status='queued' AND kind IN ('surface','feedback') AND prompt=?`, Date.now(), String(surface));
+  store.run(`UPDATE work SET interruption='stop'
+    WHERE status='running' AND kind IN ('surface','feedback') AND prompt=?`, String(surface));
+}
+
 export function requireSurface(store: Store, surface: number) {
   const row = store.get<{enabled: number}>('SELECT enabled FROM surfaces WHERE id=?', surface);
   if (!row?.enabled || !store.config.http?.frameOrigin) throw new InputError('Surface unavailable');
@@ -50,7 +64,8 @@ export function requestSurface(store: Store, source: number, parent?: Work) {
   const data = evidence(store, source);
   const config = store.config.http;
   if (!config?.frameOrigin) throw new InputError('No canvas host');
-  if (parent && (data.kind !== 'file' || !config.canvasFiles.includes(String(data.source.path)))) {
+  if (parent && (data.kind !== 'file' || data.source.canvasCleared !== true ||
+      !store.config.readRoot || !config.canvasFiles.includes(String(data.source.path)))) {
     throw new InputError('Evidence is not cleared for an executable surface');
   }
   if (Buffer.byteLength(data.content) > 32_000) throw new InputError('Select a smaller input for the canvas');

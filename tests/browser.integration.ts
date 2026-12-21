@@ -124,6 +124,20 @@ test('only the viewer can reach private work and only declared observations cros
   assert.equal(JSON.stringify(observation).includes('sensitive marker'), false);
   assert.ok(errors.some(message => message.includes('sensitive marker')));
   errors.length = 0;
+  requestSurface(store, source);
+  const collapsed = startWork(store)!;
+  publish(store, collapsed, {
+    title: 'Collapsed height example',
+    html: '<!doctype html><div><div style="width:10px;height:50%"></div></div>',
+    events: [],
+  });
+  finishWork(store, collapsed, 'completed', null, 'ready');
+  const layout = page.waitForResponse(response => response.url().endsWith('/events'));
+  await page.goto(origin + '/s/' + source);
+  assert.equal((await layout).status(), 200);
+  const warning = recentFeedback(store, source).at(-1)!;
+  assert.equal(warning.name, '_CollapsedHeight');
+  assert.equal(warning.value, 1);
   await page.goto(origin);
   await page.getByRole('button', { name: 'Sign out' }).click();
   await page.getByLabel('Private access key').waitFor();

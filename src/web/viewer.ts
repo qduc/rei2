@@ -36,6 +36,20 @@ export function frame(origin: string) {
     addEventListener('pagehide', () => port.close(), {once:true});
     document.write(event.data.html);
     document.close();
+    // Percent heights in an auto-sized parent can silently collapse to zero.
+    // Report only a count, with bounded layout reads and no DOM contents.
+    setTimeout(() => {
+      let count = 0;
+      const elements = document.querySelectorAll('[style]');
+      for (let i = 0; i < Math.min(elements.length, 1000); i++) {
+        const el = elements[i];
+        const height = el.style?.height;
+        if (!height?.endsWith('%') || !(parseFloat(height) > 0)) continue;
+        const box = el.getBoundingClientRect();
+        if (box.width > 0 && box.height === 0) count++;
+      }
+      if (count) send({ name: '_CollapsedHeight', value: count });
+    }, 750);
   });
   parent.postMessage('ready', host);
   </script>`, { headers: {

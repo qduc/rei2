@@ -7,7 +7,7 @@ import test from 'node:test';
 import { configSchema } from '../src/config.ts';
 import { executeWork } from '../src/worker.ts';
 import { Store } from '../src/state/db.ts';
-import { interact, page, requestSurface } from '../src/state/surfaces.ts';
+import { disableSurface, interact, page, requestSurface, versions } from '../src/state/surfaces.ts';
 import { command, startWork } from '../src/state/work.ts';
 import { answer, call, provider } from './helpers/provider.ts';
 
@@ -85,6 +85,7 @@ test('cleared file creates an isolated canvas; feedback coalesces and versions c
   assert.equal(feedback.kind, 'feedback');
   assert.equal((await executeWork(store, feedback, new AbortController().signal)).state, 'completed');
   assert.equal(page(store, 1)?.id, 2);
+  assert.deepEqual(versions(store, 1).map(v => v.id), [2, 1]);
   assert.match(requests[4]!.messages.map(message => message.content ?? '').join('\n'), /slider/);
 
   assert.throws(() => interact(store, 1, { id: randomUUID(), version: 1, name: 'slider', value: 0.2 }), /Unknown event or inactive version/);
@@ -95,6 +96,14 @@ test('cleared file creates an isolated canvas; feedback coalesces and versions c
     assert.equal((await executeWork(store, canvas, new AbortController().signal)).state, 'completed');
     assert.equal(page(store, 1)?.id ?? null, expectedVersion);
   }
+  requestSurface(store, 1);
+  const pending = startWork(store)!;
+  store.transaction(() => disableSurface(store, 1));
+  assert.equal(page(store, 1, 1), undefined);
+  assert.throws(() => requestSurface(store, 1), /unavailable/);
+  const before = requests.length;
+  assert.equal((await executeWork(store, pending, new AbortController().signal)).state, 'cancelled');
+  assert.equal(requests.length, before);
 });
 
 test('general work cannot request a canvas for a note or uncleared file', async t => {
@@ -113,6 +122,9 @@ test('general work cannot request a canvas for a note or uncleared file', async 
   assert.equal((await executeWork(store, work, new AbortController().signal)).state, 'completed');
   assert.equal(store.one<{ n: number }>('SELECT count(*) AS n FROM surfaces').n, 0);
   const requests = store.all<{ name: string; result: string }>("SELECT name,result FROM actions WHERE name='request_surface'");
+  // A later allowlist change must not retroactively clear old private snapshots.
+  store.config.http!.canvasFiles.push('private.txt');
+  assert.throws(() => requestSurface(store, 2, work), /not cleared/);
   assert.equal(requests.length, 2);
   assert.ok(requests.every(row => JSON.parse(row.result).isError));
   assert.equal(store.one<{ n: number }>("SELECT count(*) AS n FROM work WHERE kind='surface'").n, 0);

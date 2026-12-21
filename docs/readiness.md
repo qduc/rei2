@@ -29,6 +29,7 @@ The demonstrations used synthetic records and disposable infrastructure. Real in
 ### Applying changes safely
 
 - [Ubuntu CI](https://github.com/qduc/rei2/actions/runs/50880398054) built the same archive as the independent local build of [802fb78](https://github.com/qduc/rei2/commit/802fb78bb1883d0f880effdd118af02a2ae400c0). Both produced SHA-256 `7a3e375c702a7707bd99600675f72910b69a29fe7ed2653e8f273f83fb4f5faa`. Use the checksum of the chosen release for deployment.
+- [An independent rebuild](https://github.com/qduc/rei2/actions/runs/50890308503) also matched the local archive of [716e534](https://github.com/qduc/rei2/commit/716e534e66005fd6c48029aef9812bb830ef6dd3). It checked installer refusal during startup and active service, preservation of a UTF-8 byte order mark and exact reconstruction of a 98,310-byte work result through MCP.
 - A cold boot showed that the rootless Docker socket could appear before the engine accepted jobs. The optional [startup probe](../deploy/preflight.conf) tests a real job. CI removed the SSH host pin, confirmed startup failed with one paused item and zero model calls, then restored the pin and completed a calculation under systemd.
 - Revoking a canvas file clearance while work is queued now [blocks that design](../tests/canvas.test.ts) on restart before any new model call. Explicit local approval of the retained snapshot still works.
 
@@ -44,6 +45,17 @@ A separate Ubuntu 24.04.5 VM used a scripted provider to put failures at known p
 ### Assistant control rehearsal
 
 Claude Code with a local Qwen3 backend submitted an instruction over HTTPS while the gateway was paused. The returned ID was 1. After a gateway restart the official MCP client replayed the same request and received the original receipt. A conflicting payload was rejected. The queue held one item with zero model calls. Resuming made one call. A fresh read-only Claude Code connection retrieved the completed answer, `37 plus 18 is 55.` The old read key returned 401 after rotation and the new key could read the result.
+
+### Direct Python experiment
+
+A local Qwen3-8B model received the same instruction and ten synthetic rows on two Ubuntu VMs. It chose what to compare. Both runs used the same model settings, limits, sealed file digest and SSH target configuration. Each job used the same pinned Python image under rootless Docker.
+
+| Tool interface | Model requests | Tokens | Observed result |
+| --- | ---: | ---: | --- |
+| [Shell entry only](https://github.com/qduc/rei2/commit/27c4aa032eaa05706690fb4693cb00f1282ab4e6) | 8 | 27,405 | Five failed jobs. The answer claimed 47 ms and 92 ms and perfect accuracy for one method. No finding was saved. |
+| [Direct Python and shell](https://github.com/qduc/rei2/commit/b612739d71cca9eb7117f2830a15f00abdcba018) | 5 | 13,749 | The first Python job omitted an import. The model fixed it, read the sealed CSV and reported 45 ms and 90 ms. The saved finding cited the file and the successful experiment. |
+
+The ten rows have five observations per method. Their timing sums were 225 ms and 450 ms. Each method was correct four times. The second finding explicitly limited its comparison to timing. The first answer shows why a completed turn is insufficient proof. The direct interface and its clearer tool description are worth keeping. One pair of runs cannot predict reliability or typical savings on other questions.
 
 ### Interactive page trial
 

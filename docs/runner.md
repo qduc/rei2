@@ -33,7 +33,7 @@ The `experiment` tool accepts exactly one of `python` for raw Python 3.13 source
 
 ```json
 {
-  "python": "import csv, os\nwith open(os.environ['REI_INPUT'], newline='') as data:\n    print(sum(1 for _ in csv.DictReader(data)))",
+  "python": "import csv, os\nwith open(os.environ['REI_INPUT'], encoding='utf-8-sig', newline='') as data:\n    print(sum(1 for _ in csv.DictReader(data)))",
   "evidenceId": 1
 }
 ```
@@ -44,7 +44,7 @@ Check `exitCode` and the actual output before trusting a result. Failed jobs are
 
 A script can always contain text chosen by the model. Authorize a runner only for data the researcher may send to it. To let Rei2 calculate directly on a stored observation, set `allowEvidence` to `true` inside `execution`. This grant covers **all evidence IDs in the database**, including old observations. On SSH, the selected content goes to the approved remote runner. Keep the grant off unless that machine may handle the data.
 
-When the model supplies `evidenceId` to `experiment`, the supervisor verifies the saved content against its SHA-256 digest and sends that snapshot as data. The job receives a read-only path in `$REI_INPUT`. For example, a script can use `open(os.environ["REI_INPUT"])` in Python. Changing the original file later has no effect. The experiment records the input ID and digest in its provenance. No input is attached implicitly. An older runner or one without Linux file sealing may fail this check. Use the same release on both ends.
+When the model supplies `evidenceId` to `experiment`, the supervisor verifies the saved content against its SHA-256 digest and sends that snapshot as data. The job receives a read-only path in `$REI_INPUT`. Rei2 preserves a leading UTF-8 byte order mark in both files and HTTPS responses. The Python example above uses `utf-8-sig` to handle CSV files with or without that marker. Changing the original file later has no effect. The experiment records the input ID and digest in its provenance. No input is attached implicitly. An older runner or one without Linux file sealing may fail this check. Use the same release on both ends.
 
 ## Option A · Forced SSH runner
 

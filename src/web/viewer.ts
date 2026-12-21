@@ -87,9 +87,9 @@ button{cursor:pointer;background:#20352d;color:#fff;border-color:#20352d}
 header{height:3.2rem;padding:0 1.25rem;display:flex;align-items:center;justify-content:space-between;gap:1rem;border-bottom:1px solid #dbddd6}
 header span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.82rem}
 ul{padding:0;list-style:none}
-li a{display:flex;justify-content:space-between;align-items:center;border-top:1px solid #d7dbd2;padding:1.1rem 0;text-decoration:none}
+li a{display:flex;justify-content:space-between;align-items:center;gap:1rem;overflow-wrap:anywhere;border-top:1px solid #d7dbd2;padding:1.1rem 0;text-decoration:none}
 li a:hover{text-decoration:underline}
-.logout{background:none;border:0;color:inherit;padding:0;font-size:.8rem}
+.logout{background:none;border:0;color:inherit;padding:0;font-size:.8rem;white-space:nowrap}
 iframe{border:0;width:100%;height:calc(100dvh - 3.2rem);display:block;background:white}
 :focus-visible{outline:3px solid #cf502c;outline-offset:3px}
 `;

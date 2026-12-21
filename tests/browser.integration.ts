@@ -43,7 +43,7 @@ test('only the viewer can reach private work and only declared observations cros
   finishWork(store, research, 'completed', null, marker);
   requestSurface(store, source);
   const design = startWork(store)!;
-  const title = 'Chart </title><script>top.pwned=1</script>';
+  const title = 'A'.repeat(65) + ' Chart </title><script>top.pwned=1</script>';
   const version = publish(store, design, {
     title, events: ['change'],
     html: `<!doctype html><button id="act">Toggle</button><p id="result"></p>
@@ -81,6 +81,17 @@ test('only the viewer can reach private work and only declared observations cros
   await page.goto(origin);
   await page.getByLabel('Private access key').fill(key);
   await page.getByRole('button', { name: 'Enter' }).click();
+  await page.setViewportSize({ width: 360, height: 844 });
+  async function checkPhoneLayout() {
+    const signOut = page.getByRole('button', { name: 'Sign out' });
+    assert.equal(await signOut.evaluate(button => {
+      const range = document.createRange();
+      range.selectNodeContents(button);
+      return range.getClientRects().length;
+    }), 1);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  }
+  await checkPhoneLayout();
   await page.getByRole('link', { name: /Chart/ }).click();
   const frame = page.frameLocator('iframe');
   await frame.getByText('parent,cookie,storage,network').waitFor();
@@ -94,7 +105,7 @@ test('only the viewer can reach private work and only declared observations cros
   await frame.locator('#act').click();
   assert.equal((await sent).status(), 200);
   assert.equal(recentFeedback(store, source)[0].value, 7);
-  assert.equal(await page.evaluate(() => document.body.scrollWidth <= innerWidth), true);
+  await checkPhoneLayout();
 
   // The site permits no sensitive data in executable pages. When a page
   // navigates its own frame, the new document does not inherit its port.

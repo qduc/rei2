@@ -17,13 +17,26 @@ The demonstrations used synthetic records and disposable infrastructure. Real in
 | M4 · Canvas | [Chrome](../tests/browser.integration.ts) checked login, sandbox boundaries, network restrictions, navigation, feedback and browser diagnostics. [Canvas tests](../tests/canvas.test.ts) checked initial clearance, editing, stale versions, withdrawal and rollback. A local model authored its own HTML and a browser returned real interaction events over HTTPS. | Review generated pages for correctness on the chosen model and devices. No confidential inputs to executable frames. |
 | Rehearsal | [A joined test](../tests/rehearsal.integration.ts) passed from scripted mission through restart, isolated calculation, finding, private publication, feedback, revision and rollback. | Perform [the real host rehearsal](deployment.md#5-rehearse-before-authorizing-research) before a mission. M5 and M6 remain open. |
 
-### Recovery checks
+### What survived restarts
 
 - A [metered HTTPS fixture](../tests/metered.test.ts) checked the CLI against a loopback provider with a temporary trusted certificate. The provider saw a committed reservation of 10,240 microdollars before returning usage worth 30. A second process could not fit another full reservation and made no request. These prices are synthetic.
 - The [pre-dispatch crash](../tests/predispatch.test.ts) killed the worker after it reserved a metered request. On restart that same item retained the full reservation and could not spend its one-call allowance again.
+- In the [acknowledgement test](../tests/ack-crash.test.ts), a child process received SIGKILL immediately after storing the terminal event. The work row still said `running`. Recovery returned the exact final answer and one untouched wake. A second recovery added no charges or actions.
 - The [write tests](../tests/write-fault.test.ts) forced SQLite to return `SQLITE_FULL` at reservation and rejected writes at four transaction boundaries. A failed reservation sent no request. A failed receipt left the action blocked for inspection.
 - In a [persistent 503 outage](../tests/outage.test.ts), the worker scheduled a delayed retry and parked the item after the second failure. Both attempts remained charged at the upper bound across restarts.
 - A disposable Ubuntu 24.04.5 VM installed [release 3ecf231](https://github.com/qduc/rei2/commit/3ecf231e049ddf66b09b024eaacfd61558a42ef9). A scripted provider requested a four-minute wake. The host rebooted with a changed input. The queue survived and work started once, 771 ms after its due time. Five calls settled and both observations verified. The installed backup command encrypted the state with age. Restoring into an empty directory preserved the observations and charges and left dispatch stopped. Timing will depend on the host and load.
+
+### Applying changes safely
+
+- [Ubuntu CI](https://github.com/qduc/rei2/actions/runs/50880398054) built the same archive as the independent local build of [802fb78](https://github.com/qduc/rei2/commit/802fb78bb1883d0f880effdd118af02a2ae400c0). Both produced SHA-256 `7a3e375c702a7707bd99600675f72910b69a29fe7ed2653e8f273f83fb4f5faa`. Use the checksum of the chosen release for deployment.
+- A cold boot showed that the rootless Docker socket could appear before the engine accepted jobs. The optional [startup probe](../deploy/preflight.conf) tests a real job. CI removed the SSH host pin, confirmed startup failed with one paused item and zero model calls, then restored the pin and completed a calculation under systemd.
+- Revoking a canvas file clearance while work is queued now [blocks that design](../tests/canvas.test.ts) on restart before any new model call. Explicit local approval of the retained snapshot still works.
+
+### Interactive page trial
+
+A local Qwen3-8B model chose the layout, colors, controls and HTML for five synthetic timings. Chromium visited the private page through Caddy over HTTPS. The model used browser feedback to repair a collapsed chart and an out-of-scope JavaScript variable. The toggle initially replaced observations with random heights. The corrected version restored all five measured proportions.
+
+A narrow screen exposed another four pixels of overflow. The model wrote a corrected draft. The operator previewed and activated it after the turn was interrupted, rolled back to an earlier version and restored the draft. At widths of 360, 390 and 1,080 pixels the bars hid and returned to their original heights. Each click delivered one accepted event. The preview delivered none. These checks used browser-driven input and synthetic data. A human review of the actual presentation is still useful.
 
 ## What the checks exposed
 

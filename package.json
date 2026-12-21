@@ -23,7 +23,9 @@
   "dependencies": {
     "@modelcontextprotocol/server": "2.6.0",
     "@qduc/agent-core": "0.3.0-alpha.6",
+    "acorn": "8.19.2",
     "ipaddr.js": "2.5.0",
+    "parse5": "8.1.1",
     "zod": "4.6.7"
   },
   "devDependencies": {

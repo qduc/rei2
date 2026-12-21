@@ -314,6 +314,10 @@ test('revision is atomic, rejects unchanged pages and preserves a concurrent loc
   requestSurface(store, source);
   const initial = startWork(store)!;
   publish(store, initial, original);
+  assert.throws(() => publish(store, initial, {
+    ...original, html: '<script>const height = 20; // align bars draw(); window.rei2.emit("select",1)</script>',
+  }), /valid inline JavaScript/);
+  assert.equal(page(store, source)?.html, original.html);
   finishWork(store, initial, 'completed', null, null);
   requestSurface(store, source);
   const changed = await executeWork(store, startWork(store)!, AbortSignal.timeout(10_000));

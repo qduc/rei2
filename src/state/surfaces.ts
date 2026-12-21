@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { InputError, PolicyError } from '../errors.ts';
+import { hasEventHook } from '../tools/hooks.ts';
 import type { Store } from './db.ts';
 import { evidence } from './evidence.ts';
 import { enqueue, operator, type Work } from './work.ts';
@@ -143,10 +144,11 @@ export function publish(store: Store, work: Work, data: z.infer<typeof bundle>) 
     throw new InputError('Page unchanged. Use revise_surface to fix the document, or end without publishing.');
   }
   if (!/<[a-z][^>]*>/i.test(data.html)) throw new InputError('Convert the dataset into HTML markup');
-  if (data.events.length && !/\brei2\s*\.\s*emit\s*\(/.test(data.html)) {
-    throw new InputError('Wire declared events to a working control with window.rei2.emit(name, value)');
-  }
   if (Buffer.byteLength(data.html) > 64_000) throw new InputError('HTML exceeds 64,000 bytes');
+  if (data.events.length && !hasEventHook(data.html)) {
+    throw new InputError('Wire declared events to a control with window.rei2.emit(name, value) in valid inline JavaScript. ' +
+      'Check syntax and comments. A // comment hides everything to the end of a line.');
+  }
   const version = Number(store.run(`INSERT INTO versions(surface,work,title,html,events,created) VALUES(?,?,?,?,?,?)`,
     surface, work.id, data.title, data.html, JSON.stringify(Array.from(new Set(data.events))), Date.now()).lastInsertRowid);
   if (!data.draft) setActive(store, surface, version);

@@ -89,6 +89,15 @@ Rei2 chooses its presentation within one self-contained HTML document of at most
 
 Browser diagnostics report a fixed error class and line number, a count of collapsed elements or the number of pixels that overflow the viewport. Raw exception messages stay inside the frame. The host retains one observation per class per page version. Only the first diagnostic on that version may schedule an automatic repair. Later reports are available to the next review, even after the recent event list fills. A visitor interaction may prompt another review. These checks help identify broken pages but cannot certify content.
 
+A click can show which filters someone selected while leaving a wrong result unexplained. A local operator can describe the error for one active version. For example, if surface 3 has active version 7, use a short observation safe for the model and the resulting page to disclose.
+
+```sh
+echo '{"observation":"With both filters selected, eight bars appear. Only four rows match the two choices."}' \
+  | sudo rei2 review 3 7
+```
+
+`review` accepts up to 512 characters. It attaches one note to a waiting feedback turn that has never started or queues a fresh turn. Repeating the same note while queued returns that work ID. A different queued note or a busy editor requires waiting for the result and checking the active version again. Normal trial limits and pause still apply. `audit` with the returned work ID records the time and version of the intervention. The note stays in the private event log and is supplied only to that review. Neither the viewer nor MCP can submit it.
+
 The iframe has an opaque origin, no same-origin privileges, no top-level navigation and a restrictive content security policy. A script can still navigate its own frame, misrepresent data, consume browser resources or attempt to trick a viewer. Keep the sites separate. Never type secrets into a generated page. Carefully review every file grant.
 
 ## Alerts, failures and accounting

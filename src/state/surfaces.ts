@@ -95,6 +95,38 @@ export function requestSurface(store: Store, source: number, parent?: Work) {
   return queued?.id ?? enqueue(store, 'surface', String(source), Date.now(), parent);
 }
 
+// A local report is tied to one work item, never to the visitor event stream.
+// Keep the numeric prompt so rollback and disable also cancel these edits.
+export function reviewNote(store: Store, work: number) {
+  return store.get<{ version: number; observation: string }>(
+    `SELECT json_extract(body,'$.version') AS version,json_extract(body,'$.observation') AS observation
+      FROM events WHERE work=? AND attempt=0 AND type='operator_review'`, work);
+}
+
+export function requestReview(store: Store, surface: number, version: number, observation: string) {
+  const note = z.string().trim().min(1).max(512).parse(observation);
+  return store.transaction(() => {
+    requireSurface(store, surface);
+    if (page(store, surface)?.id !== version) throw new InputError('Review requires the active version');
+    const edits = store.all<Pick<Work, 'id' | 'kind' | 'status' | 'attempts'>>(
+      `SELECT id,kind,status,attempts FROM work WHERE prompt=? AND kind IN ('surface','feedback')
+      AND status IN ('queued','running')`, String(surface));
+    if (edits.length > 1 || edits.some(w => w.kind !== 'feedback' || w.status !== 'queued' || w.attempts !== 0)) {
+      throw new InputError('Wait for the pending page edit to finish');
+    }
+    const work = edits[0]?.id ?? enqueue(store, 'feedback', String(surface), Date.now());
+    const prior = reviewNote(store, work);
+    if (prior) {
+      if (prior.version === version && prior.observation === note) return work;
+      throw new InputError('A different observation is already queued');
+    }
+    store.ensureCapacity();
+    store.run(`INSERT INTO events(work,attempt,type,body,created) VALUES(?,0,'operator_review',?,?)`,
+      work, JSON.stringify({ version, observation: note }), Date.now());
+    return work;
+  });
+}
+
 export function setActive(store: Store, surface: number, version: number | null) {
   requireSurface(store, surface);
   if (version !== null && !page(store, surface, version)) throw new InputError('Unknown surface version');

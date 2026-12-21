@@ -39,6 +39,8 @@ export function audit(store: Store, id?: number) {
   if (!work) throw new InputError('Unknown work ID');
   return {
     work,
+    operatorReview: store.get(`SELECT created,json_extract(body,'$.version') AS version FROM events
+      WHERE work=? AND attempt=0 AND type='operator_review'`, id),
     attempts: store.all<{ attempt: number; created: number; body: string }>(
       "SELECT attempt,created,body FROM events WHERE work=? AND type='attempt_started' ORDER BY id", id)
       .map(({ attempt, created, body }) => {

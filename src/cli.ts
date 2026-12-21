@@ -8,7 +8,7 @@ import { runJob } from './tools/jobs.ts';
 import { loadKeys } from './web/auth.ts';
 import { Store } from './state/db.ts';
 import { evidence, findings, listEvidence } from './state/evidence.ts';
-import { disableSurface, pages, recentFeedback, requestSurface, selectVersion, versions } from './state/surfaces.ts';
+import { disableSurface, pages, recentFeedback, requestReview, requestSurface, selectVersion, versions } from './state/surfaces.ts';
 import { command, getWork, instruction, status, workRecords } from './state/work.ts';
 import { startHttp } from './web/http.ts';
 import { once, worker } from './worker.ts';
@@ -25,7 +25,7 @@ async function input() {
 async function main() {
   const [action, arg] = process.argv.slice(2);
   if (!action || action === '--help') {
-    print({ commands: ['once', 'serve', 'status', 'mission', 'message', 'pause', 'resume', 'stop', 'work', 'evidence', 'findings', 'share', 'pages', 'activate', 'withdraw', 'disable', 'snapshot', 'restore', 'doctor', 'health', 'audit', 'reconcile'] });
+    print({ commands: ['once', 'serve', 'status', 'mission', 'message', 'pause', 'resume', 'stop', 'work', 'evidence', 'findings', 'share', 'review', 'pages', 'activate', 'withdraw', 'disable', 'snapshot', 'restore', 'doctor', 'health', 'audit', 'reconcile'] });
     return;
   }
   const config = loadConfig();
@@ -66,6 +66,16 @@ async function main() {
         const surface = store.get('SELECT id,active,enabled FROM surfaces WHERE id=?', id);
         if (!surface) throw new InputError('Unknown surface');
         print({ surface, versions: versions(store, id), feedback: recentFeedback(store, id) });
+        break;
+      }
+      case 'review': {
+        const id = z.coerce.number().int().positive().parse(arg);
+        const version = z.coerce.number().int().positive().parse(process.argv[4]);
+        let raw: unknown;
+        try { raw = JSON.parse((await readBytes(process.stdin, 4096)).toString()); }
+        catch { throw new InputError('Expected a JSON observation on stdin'); }
+        const { observation } = z.strictObject({ observation: z.string() }).parse(raw);
+        print({ work: requestReview(store, id, version, observation) });
         break;
       }
       case 'share': {

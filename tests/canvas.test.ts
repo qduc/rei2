@@ -6,8 +6,9 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { configSchema } from '../src/config.ts';
 import { executeWork } from '../src/worker.ts';
+import { audit } from '../src/state/audit.ts';
 import { Store } from '../src/state/db.ts';
-import { disableSurface, interact, page, publish, requestSurface, selectVersion, setActive, versions } from '../src/state/surfaces.ts';
+import { disableSurface, interact, page, publish, requestReview, requestSurface, selectVersion, setActive, versions } from '../src/state/surfaces.ts';
 import { saveEvidence } from '../src/state/evidence.ts';
 import { editDocument } from '../src/tools/canvas.ts';
 import { command, finishWork, getWork, startWork } from '../src/state/work.ts';
@@ -217,6 +218,8 @@ test('targeted edits require unique literal matches, preserve dollar signs and c
   assert.throws(() => editDocument('first line\n}\nlast', [{ before: 'first line\nlast', after: 'Y' }]),
     /No match.*shorter.*First difference.*}/);
   assert.throws(() => editDocument('XX', [{ before: 'X', after: 'Y' }]), /Multiple matches/);
+  assert.throws(() => editDocument('<script>f(x);g(x);</script>', [{ before: '    f(x);', after: 'h();' }]),
+    /Check whitespace. Exact source: "f\(x\);"/);
   assert.equal(editDocument('a$b', [{ before: '$', after: '$&' }]), 'a$&b');
   assert.throws(() => editDocument('x', [{ before: 'x', after: 'é'.repeat(33_000) }]), /too large/);
 });
@@ -447,4 +450,96 @@ test('draft receipts distinguish preview from publication and identify the activ
   assert.equal(result.state, 'completed');
   assert.equal(page(store, id)?.id, 1);
   assert.equal(model.requests.length, 2);
+});
+
+test('local review coalesces with feedback and stays on its requested version', async t => {
+  const server = await provider(() => answer('No further change.'));
+  t.after(() => server.close());
+  const store = setup(t, server.url);
+  const owner = startWork(store, 'sample')!;
+  const source = saveEvidence(store, owner.id, { title: 'Demo', kind: 'file', source: {}, content: 'PUBLIC ROWS: 7' });
+  finishWork(store, owner, 'completed', null, null);
+  requestSurface(store, source);
+  const design = startWork(store)!;
+  const version = publish(store, design, {
+    title: 'Public data', html: '<button onclick="rei2.emit(\'value\',7)">7</button>', events: ['value'],
+  });
+  finishWork(store, design, 'completed', null, null);
+
+  command(store, 'local', { type: 'mission', text: `Keep this private: ${marker}` }, 'review-private-mission');
+  const event = { id: randomUUID(), version, name: 'value', value: 7 };
+  assert.equal(interact(store, source, event).accepted, true);
+  const queued = store.one<{ id: number }>("SELECT id FROM work WHERE kind='feedback' AND status='queued'")!.id;
+  const review = requestReview(store, source, version, 'Please check the displayed total.');
+  assert.equal(review, queued);
+  assert.equal(requestReview(store, source, version, 'Please check the displayed total.'), review);
+  assert.throws(() => requestReview(store, source, version, 'A conflicting note.'), /different observation/);
+
+  store.run("UPDATE work SET due=0 WHERE id=?", review);
+  assert.equal((await executeWork(store, startWork(store)!, AbortSignal.timeout(10_000))).state, 'completed');
+  const receipt = audit(store, review);
+  assert.ok(receipt.operatorReview);
+  assert.doesNotMatch(JSON.stringify(receipt), /Please check the displayed total/);
+  const reviewPrompt = JSON.parse(server.requests[0]!.messages.at(-1)!.content!);
+  assert.equal(reviewPrompt.operatorObservation, 'Please check the displayed total.');
+  assert.equal(reviewPrompt.activeVersion, version);
+  assert.doesNotMatch(JSON.stringify(server.requests[0]!.messages), new RegExp(marker));
+  assert.deepEqual(server.requests[0]!.tools?.map(tool => tool.function.name).sort(),
+    ['activate_version', 'publish_surface', 'revise_surface']);
+
+  assert.equal(interact(store, source, { id: randomUUID(), version, name: 'value', value: 8 }).accepted, true);
+  store.run("UPDATE work SET due=0 WHERE kind='feedback' AND status='queued'");
+  assert.equal((await executeWork(store, startWork(store)!, AbortSignal.timeout(10_000))).state, 'completed');
+  const ordinaryPrompt = JSON.parse(server.requests[1]!.messages.at(-1)!.content!);
+  assert.equal(ordinaryPrompt.operatorObservation, undefined);
+  assert.doesNotMatch(JSON.stringify(ordinaryPrompt), /Please check the displayed total/);
+  assert.deepEqual(server.requests[1]!.tools?.map(tool => tool.function.name).sort(),
+    server.requests[0]!.tools?.map(tool => tool.function.name).sort());
+});
+
+test('local review rejects inactive versions and rollback or disable cancels queued reviews', async t => {
+  const server = await provider(() => answer('No further change.'));
+  t.after(() => server.close());
+  const store = setup(t, server.url);
+  const owner = startWork(store, 'sample')!;
+  const source = saveEvidence(store, owner.id, { title: 'Demo', kind: 'file', source: {}, content: '7' });
+  finishWork(store, owner, 'completed', null, null);
+  const createVersion = (title: string) => {
+    requestSurface(store, source);
+    const work = startWork(store)!;
+    const version = publish(store, work, { title, html: '<p>7</p>', events: [] });
+    finishWork(store, work, 'completed', null, null);
+    return version;
+  };
+  const first = createVersion('First');
+  const second = createVersion('Second');
+  assert.throws(() => requestReview(store, source, first, 'Stale review.'), /active version/);
+  assert.equal(page(store, source)?.id, second);
+
+  const stale = requestReview(store, source, second, 'Reported on the second version.');
+  const claimed = startWork(store)!;
+  assert.equal(claimed.id, stale);
+  assert.throws(() => requestReview(store, source, second, 'Conflict.'), /pending page edit/);
+  setActive(store, source, first);
+  assert.equal((await executeWork(store, claimed, AbortSignal.timeout(10_000))).state, 'blocked');
+  assert.equal(server.requests.length, 0);
+  setActive(store, source, second);
+
+  const rollbackReview = requestReview(store, source, second, 'Roll back this review.');
+  store.transaction(() => selectVersion(store, source, first));
+  assert.equal(getWork(store, rollbackReview)?.status, 'cancelled');
+  assert.equal(page(store, source)?.id, first);
+
+  const withdrawReview = requestReview(store, source, first, 'Withdraw this review.');
+  store.transaction(() => selectVersion(store, source, null));
+  assert.equal(getWork(store, withdrawReview)?.status, 'cancelled');
+  assert.equal(page(store, source), undefined);
+  assert.throws(() => requestReview(store, source, second, 'Withdrawn version.'), /active version/);
+
+  setActive(store, source, second);
+  const disableReview = requestReview(store, source, second, 'Disable this review.');
+  store.transaction(() => disableSurface(store, source));
+  assert.equal(getWork(store, disableReview)?.status, 'cancelled');
+  assert.equal(page(store, source), undefined);
+  assert.throws(() => requestReview(store, source, second, 'Disabled page.'), /unavailable/);
 });

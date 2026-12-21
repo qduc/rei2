@@ -3,9 +3,18 @@
 set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]
 [[ -d /opt/rei2/current ]]
-if ! command -v newuidmap || ! command -v dockerd-rootless-setuptool.sh || ! command -v slirp4netns; then
+if ! command -v newuidmap || ! command -v slirp4netns; then
   sudo apt-get update -qq
-  sudo apt-get install -y --no-install-recommends uidmap dbus-user-session slirp4netns docker-ce-rootless-extras
+  sudo apt-get install -y --no-install-recommends uidmap dbus-user-session slirp4netns
+fi
+if ! command -v dockerd-rootless-setuptool.sh; then
+  # Docker's extras aren't in Ubuntu's default apt index. Pin the amd64
+  # archive from Docker's signed Noble release manifest.
+  url=https://download.docker.com/linux/ubuntu/dists/noble/pool/stable/amd64
+  deb=docker-ce-rootless-extras_29.9.3-1~ubuntu.24.04~noble_amd64.deb
+  curl -fsS --retry 3 -o "$RUNNER_TEMP/$deb" "$url/$deb"
+  echo "68f9c68f966b7741515c7c727bd3e4bb4d507039c6117669c44b242444963471  $RUNNER_TEMP/$deb" | sha256sum -c -
+  sudo apt-get install -y --no-install-recommends "$RUNNER_TEMP/$deb"
 fi
 user=rei2job
 sudo useradd --create-home --shell /bin/bash "$user"

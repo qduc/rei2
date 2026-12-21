@@ -1,0 +1,44 @@
+# Deployment readiness
+
+**Release scope** · One Linux host, one operator, one active item at a time. The repo contains a deployable service and a reproducible rehearsal. It does not provision infrastructure, authorize spending or activate the research mission. See the [installation steps](deployment.md) and [operator runbook](operations.md).
+
+## Evidence from development
+
+The demonstrations used synthetic records and disposable infrastructure. Real inference used local Qwen3 models through llama.cpp. Scripted providers gave deterministic coverage of failure cases. No external model credentials were required. Each entry below distinguishes the tested boundary from remaining acceptance work.
+
+| Gate | What was exercised | Remaining check |
+| --- | --- | --- |
+| M0 · Headless | [Core and CLI](https://github.com/qduc/rei2/commit/e2091d5) using the pinned Term2 dependency. A piped real-model run read a CSV, changed its answer when the winning row changed, and had zero reads after the grant was removed. | Recheck the authorized model's tool IDs, output limit and usage reporting with synthetic input. |
+| M1 · Lifecycle | [Crash test](../tests/crash.test.ts), [work recovery](../tests/work.test.ts), [limits](../tests/ledger.test.ts), [capacity](../tests/capacity.test.ts) and [accounting](../tests/audit.test.ts). A process kill during a second request retained the uncertain debit and reused the committed read. A separate delayed-response check settled once after 310 seconds. | Inspect the unattended timeline and repeat on the target through a machine reboot. |
+| M2 · Execution | [Ubuntu CI](https://github.com/qduc/rei2/actions/runs/50860604688) executed Python under cgroup v2, verified isolation, memory and time limits, tested a forced SSH command and wrong host key, and matched a retrieved public README to its expected digest. A host without enforced cgroups refused the experiment. | Preload the pinned image on the authorized engine and run the same probes with the deployed identity. |
+| M2 · Installation | [Service rehearsal](https://github.com/qduc/rei2/actions/runs/50856298520) installed the archive on a disposable Ubuntu VM, ran doctor, restarted the unit with a paused queue and verified reinstall preserved credentials. Local Caddy used a private test CA on two hosts. | Real DNS, public TLS, SSH/firewall rules, service boot order, external alerting and off-host backup access. |
+| M2 · Recovery | [Snapshot/restore](../tests/backup.test.ts) checked live WAL, digests, corruption refusal and clean stopped restore. An age-encrypted archive was decrypted and restored. A schema 3 → 4 upgrade preserved the queue. The old binary rejected schema 4, then accepted the schema 3 backup with work blocked. | Repeat with the operator-held identity and independently stored archive. |
+| M3 · MCP | [Official SDK](../tests/http.test.ts) and [scope/reconnect tests](../tests/mcp.test.ts). Claude Code 2.1.353 connected over local HTTPS and used a read-only credential to retrieve a synthetic finding and its source. The inference backend for that client test was local Qwen3. | Verify the intended assistant, its account, keys and reconnect behavior on the real domain. OAuth-only clients are outside this release. |
+| M4 · Canvas | [Chrome](../tests/browser.integration.ts) checked login, sandbox boundaries, network restrictions, navigation, feedback and browser diagnostics. [Canvas tests](../tests/canvas.test.ts) checked initial clearance, editing, stale versions, withdrawal and rollback. A local model authored its own HTML and a browser returned real interaction events over HTTPS. | Review generated pages for correctness on the chosen model and devices. No confidential inputs to executable frames. |
+| Rehearsal | [A joined test](../tests/rehearsal.integration.ts) passed from scripted mission through restart, isolated calculation, finding, private publication, feedback, revision and rollback. | Perform [the real host rehearsal](deployment.md#5-rehearse-before-authorizing-research) before a mission. M5 and M6 remain open. |
+
+## What the checks exposed
+
+- The smallest test model sometimes announced a plan without calling the scheduler. A durable queued wake is the evidence of a follow-up.
+- One test client retrieved the right CSV and misread the winning row. A larger model using the same client and inputs returned the correct result. Retaining the source makes this failure checkable. Two examples cannot establish a model ranking.
+- One generated page declared events without wiring a control. Another rendered labels with zero-height bars. The host now rejects missing event wiring and exact duplicate publications, and can report script error classes or a count of collapsed elements. A working event and a valid HTML bundle alone do not validate a chart.
+- A five-minute implicit HTTP timeout interrupted slow local generation. A single bounded native request now uses the configured deadline. Uncertain usage stays reserved until independently reconciled.
+- An opaque iframe can navigate itself. Only explicitly non-sensitive material belongs in an executable document, even behind authentication.
+
+## Reproduce the checks
+
+```sh
+npm ci --ignore-scripts
+npm run check
+npm audit
+CHROME_PATH="$(command -v chromium)" npm run test:browser
+npm run package
+```
+
+`npm run check` includes strict type checking, the build and the default tests. Set `CHROME_PATH` to a local Chromium or Chrome binary. The [workflow](../.github/workflows/ci.yml) also exercises Docker, the combined rehearsal, SSH and a clean install. The system installation scripts in `scripts/` are restricted to disposable GitHub-hosted VMs.
+
+With a dedicated, preloaded [runner](runner.md) and an SSH daemon available, set `REI_DOCKER_SOCKET` to the approved test socket and run `npm run test:docker`, `npm run test:rehearsal` and `npm run test:ssh`. The memory and time tests intentionally exhaust one isolated job. `npm run test:fetch` uses direct HTTPS to an immutable, public repository file. The normal test suite requires none of those services.
+
+## Release decisions
+
+The [original plan](build-plan.md) supplies the acceptance criteria. This first implementation supports one Chat Completions dialect, bounded text artifacts stored transactionally in SQLite, and self-contained pages. It has no unrestricted shell, login automation, public publishing or self-modification. A separate VPS, provider contract, backup destination, assistant authorization and mission approval remain operator decisions.

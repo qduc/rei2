@@ -24,7 +24,7 @@ async function input() {
 async function main() {
   const [action, arg] = process.argv.slice(2);
   if (!action || action === '--help') {
-    print({ commands: ['once', 'serve', 'status', 'mission', 'message', 'pause', 'resume', 'stop', 'work', 'evidence', 'findings', 'share', 'pages', 'activate', 'withdraw', 'disable', 'snapshot', 'restore', 'doctor'] });
+    print({ commands: ['once', 'serve', 'status', 'mission', 'message', 'pause', 'resume', 'stop', 'work', 'evidence', 'findings', 'share', 'pages', 'activate', 'withdraw', 'disable', 'snapshot', 'restore', 'doctor', 'health'] });
     return;
   }
   const config = loadConfig();
@@ -95,6 +95,12 @@ async function main() {
         }
         print({ ...integrity, execution: config.execution?.kind ?? 'disabled',
           http: !!config.http, canvas: !!config.http?.frameOrigin, inferenceTested: false });
+        break;
+      }
+      case 'health': {
+        const { alerts } = status(store);
+        print({ ok: alerts.length === 0, alerts });
+        if (alerts.length) process.exitCode = 2;
         break;
       }
       case 'status': print(status(store)); break;

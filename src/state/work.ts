@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { PolicyError, InputError } from '../errors.ts';
 import { digest, type Store } from './db.ts';
-import { spend } from './ledger.ts';
+import { cost, spend } from './ledger.ts';
 
 export type Kind = 'once' | 'message' | 'mission' | 'wake' | 'feedback' | 'surface';
 export type Status = 'queued' | 'running' | 'completed' | 'blocked' | 'failed' | 'cancelled';
@@ -92,18 +92,38 @@ export function command(store: Store, actor: string, action: Command, request: s
   });
 }
 
-export function status(store: Store) {
-  const { limits, trialEndsAt } = store.config;
-  const used = spend(store);
+type WorkSummary = Omit<Work, 'prompt' | 'mission' | 'output' | 'depth' | 'parent'> & { wakeReason: string | null };
+
+export function status(store: Store, now = Date.now()) {
+  const { limits, trialEndsAt, model } = store.config;
+  const used = spend(store, 0, now);
   const current = operator(store);
   const projection = `id,kind,status,attempts,created,due,started,finished,reason,interruption,
     CASE WHEN kind='wake' THEN prompt END AS wakeReason`;
-  const next = store.get<Partial<Work>>(`SELECT ${projection} FROM work WHERE status='queued' ORDER BY due,id LIMIT 1`);
-  const active = store.get<Partial<Work>>(`SELECT ${projection} FROM work WHERE status='running'`);
-  const last = store.get<Partial<Work>>(`SELECT ${projection} FROM work WHERE finished IS NOT NULL ORDER BY finished DESC,id DESC LIMIT 1`);
+  const next = store.get<WorkSummary>(`SELECT ${projection} FROM work WHERE status='queued' ORDER BY due,id LIMIT 1`);
+  const active = store.get<WorkSummary>(`SELECT ${projection} FROM work WHERE status='running'`);
+  const last = store.get<WorkSummary>(`SELECT ${projection} FROM work WHERE finished IS NOT NULL ORDER BY finished DESC,id DESC LIMIT 1`);
+  const trialActive = !!trialEndsAt && Date.parse(trialEndsAt) > now;
+  const storage = store.storage();
+  const alerts: string[] = [];
+  if (storage.usedBytes >= storage.limitBytes * 0.85 || storage.freeBytes < 64 * 1024 * 1024) alerts.push('storage_low');
+  if (active?.started && now > active.started + limits.turnMs + 30_000) alerts.push('turn_overdue');
+  if (!active && current.mode === 'ready' && next && trialActive && now - next.due > 60_000) alerts.push('queue_overdue');
+  if (next && trialEndsAt && !trialActive) alerts.push('trial_expired');
+  if (last?.status === 'blocked' || last?.status === 'failed') alerts.push('work_' + last.status);
+  if (used.unsettled && store.get(`SELECT id FROM charges WHERE settled=0
+      AND (work IS NOT ? OR created < ?) LIMIT 1`, active?.id ?? null, now - limits.requestMs - 30_000)) {
+    alerts.push('unsettled_usage');
+  }
+  const tokens = model.contextTokens + model.maxOutputTokens;
+  const price = cost(model, model.contextTokens, model.maxOutputTokens);
+  if (used.tokens >= limits.trialTokens * 0.9 || used.dayTokens >= limits.dailyTokens * 0.9 ||
+      used.tokens + tokens > limits.trialTokens || used.dayTokens + tokens > limits.dailyTokens) alerts.push('tokens_low');
+  if (price && (price > limits.runMicros || used.micros + price > limits.trialMicros ||
+      used.dayMicros + price > limits.dayMicros || used.micros >= limits.trialMicros * 0.9 ||
+      used.dayMicros >= limits.dayMicros * 0.9)) alerts.push('spend_low');
   return {
-    ...current, trialEndsAt: trialEndsAt ?? null,
-    trialActive: !!trialEndsAt && Date.parse(trialEndsAt) > Date.now(),
+    ...current, trialEndsAt: trialEndsAt ?? null, trialActive, alerts, storage,
     active: active ?? null, next: next ?? null, last: last ?? null,
     pending: store.one<{n: number}>("SELECT count(*) AS n FROM work WHERE status='queued'").n,
     spending: used, remaining: {

@@ -61,6 +61,11 @@ export function researchTools(ctx: Context): Tool[] {
         reason: z.string().trim().min(1).max(1000) }), async input => ({
         commit: () => {
           if (store.get("SELECT id FROM work WHERE parent=? AND kind='wake'", work.id)) throw new InputError('Already scheduled');
+          if (work.depth >= limits.maxConsecutiveWakes) throw new InputError('Wake limit reached. Wait for new input.');
+          if (work.kind === 'wake' && work.prompt === input.reason &&
+              !store.get("SELECT id FROM evidence WHERE work=? AND kind!='note' LIMIT 1", work.id)) {
+            throw new InputError('Cannot repeat a wake without a new observation');
+          }
           const due = Date.now() + input.seconds * 1000;
           if (due >= Date.parse(store.config.trialEndsAt!)) throw new InputError('Wake outside the trial');
           enqueue(store, 'wake', input.reason, due, work);

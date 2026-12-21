@@ -54,13 +54,18 @@ export class Store {
     if (!this.worker?.isTransaction) throw new PolicyError('A worker lock is required');
   }
 
-  ensureCapacity(): void {
+  storage() {
     const space = statfsSync(this.config.stateDir);
     const { size } = this.one<{ size: number }>(
       'SELECT (page_count-freelist_count)*page_size AS size FROM pragma_page_count,pragma_freelist_count,pragma_page_size',
     );
-    if (space.bavail * space.bsize < 16 * 1024 * 1024 ||
-        size >= this.config.limits.storageMiB * 1024 * 1024 * 0.95) {
+    return { usedBytes: size, limitBytes: this.config.limits.storageMiB * 1024 * 1024,
+      freeBytes: space.bavail * space.bsize };
+  }
+
+  ensureCapacity(): void {
+    const { usedBytes, limitBytes, freeBytes } = this.storage();
+    if (freeBytes < 16 * 1024 * 1024 || usedBytes >= limitBytes * 0.95) {
       throw new StorageError('Storage limit reached');
     }
   }

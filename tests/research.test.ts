@@ -94,3 +94,22 @@ test('identical calls are cached within work and a note alone cannot support a f
   assert.match(refused.result, /requires primary evidence/i);
   store.close();
 });
+
+test('the same wake cannot perpetuate itself without a new observation', async t => {
+  const reason = 'Wait and repeat';
+  const server = await provider((_body, index) => index === 0 || index === 2
+    ? call('schedule_wake', { seconds: 12, reason }, 'wake-' + index) : answer('Resting.'));
+  t.after(() => server.close());
+  const store = new Store(fixture(t, server.url));
+  t.after(() => store.close());
+  store.acquireWorker();
+  command(store, 'local', { type: 'message', text: 'Start' });
+  const signal = new AbortController().signal;
+  const first = await executeWork(store, startWork(store)!, signal);
+  assert.equal(first.state, 'completed');
+  store.run("UPDATE work SET due=0 WHERE kind='wake'");
+  const second = await executeWork(store, startWork(store)!, signal);
+  assert.equal(second.state, 'completed');
+  assert.deepEqual(second.calls, [{ name: 'schedule_wake', ok: false }]);
+  assert.equal(store.get("SELECT id FROM work WHERE status='queued'"), undefined);
+});

@@ -7,7 +7,7 @@ import { runOnce } from './runtime/turn.ts';
 import { createModel } from './runtime/model.ts';
 import type { Store } from './state/db.ts';
 import { reserveAttempt, spend } from './state/ledger.ts';
-import { finishWork, getWork, operator, recover, startWork, type Work } from './state/work.ts';
+import { finishWork, getWork, operator, recover, startWork, status, type Work } from './state/work.ts';
 import { canvasTurn } from './tools/canvas.ts';
 import { researchTools } from './tools/research.ts';
 
@@ -129,11 +129,24 @@ export async function once(store: Store, prompt: string, signal: AbortSignal) {
 export async function worker(store: Store, signal: AbortSignal, log: (data: unknown) => void) {
   store.assertWorker();
   recover(store);
+  // Emit only changes and fixed codes. An external monitor can also query
+  // health independently if the worker's event loop is stalled.
+  let previous = '';
+  let nextCheck = 0;
+  const report = () => {
+    const { alerts } = status(store);
+    const key = alerts.join(',');
+    if (key !== previous) log({ event: 'health', alerts });
+    previous = key;
+    nextCheck = Date.now() + 60_000;
+  };
   while (!signal.aborted) {
+    if (Date.now() >= nextCheck) report();
     const work = startWork(store);
     if (work) {
       const result = await executeWork(store, work, signal);
       log({ event: 'work', id: work.id, state: result.state, usage: result.usage });
+      report();
       continue;
     }
     await delay(1000, undefined, { signal }).catch(error => { if (!signal.aborted) throw error; });

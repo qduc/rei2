@@ -50,6 +50,7 @@ test('experiment accepts evidence IDs only when enabled', t => {
   assert.ok(disabledTool);
   assert.throws(() => disabledTool.parse({ script: 'cat "$REI_INPUT"', evidenceId: 1 }));
   assert.deepEqual(disabledTool.parse({ script: 'printf ok' }), { script: 'printf ok' });
+  assert.throws(() => disabledTool.parse({ python: 'print("ok")', evidenceId: 1 }));
 
   const enabledConfig = fixture(t, url, { kind: 'docker', socket: '/no-such-rei2.sock', allowEvidence: true });
   const enabledStore = new Store(enabledConfig);
@@ -62,6 +63,17 @@ test('experiment accepts evidence IDs only when enabled', t => {
   assert.ok(enabledTool);
   assert.deepEqual(enabledTool.parse({ script: 'printf ok' }), { script: 'printf ok' });
   assert.deepEqual(enabledTool.parse({ script: 'cat "$REI_INPUT"', evidenceId: 1 }), { script: 'cat "$REI_INPUT"', evidenceId: 1 });
+  const python = 'print("first line")\ntext = \'a\\\\b\'\nprint(text)';
+  assert.deepEqual(enabledTool.parse({ python }), { python });
+  assert.deepEqual(enabledTool.parse({ python, evidenceId: 1 }), { python, evidenceId: 1 });
+  const maxSource = 'x'.repeat(16_384);
+  assert.deepEqual(enabledTool.parse({ script: maxSource }), { script: maxSource });
+  assert.deepEqual(enabledTool.parse({ python: maxSource }), { python: maxSource });
+  for (const value of [
+    {}, { evidenceId: 1 }, { script: 'true', python: 'print(1)' },
+    { script: '' }, { python: '' }, { script: 'x'.repeat(16_385) }, { python: 'x'.repeat(16_385) },
+    { script: '\0' }, { python: '\0' }, { script: '\ud800' }, { python: '\udfff' },
+  ]) assert.throws(() => enabledTool.parse(value));
   for (const evidenceId of [0, -1, 1.5, '1', null]) {
     assert.throws(() => enabledTool.parse({ script: 'true', evidenceId }));
   }
@@ -76,6 +88,8 @@ test('runJob refuses disabled or oversized evidence before spawning', async () =
 
 test('job envelope accepts the UTF-8 byte limit and rejects malformed envelopes', () => {
   assert.deepEqual(jobSchema.parse({ script: 'true' }), { script: 'true' });
+  assert.deepEqual(jobSchema.parse({ script: 'true', language: 'shell' }), { script: 'true', language: 'shell' });
+  assert.deepEqual(jobSchema.parse({ script: 'print("hi")', language: 'python' }), { script: 'print("hi")', language: 'python' });
   assert.equal(Buffer.byteLength(jobSchema.parse({ script: 'true', input: 'é'.repeat(128_000) }).input ?? ''), 256_000);
   for (const value of [
     { script: 'true', input: 'é'.repeat(128_001) },
@@ -83,12 +97,14 @@ test('job envelope accepts the UTF-8 byte limit and rejects malformed envelopes'
     { script: 'echo \ud800' },
     { script: 'true', input: '\udfff' },
     { script: 'true', unexpected: true },
+    { script: 'true', language: 'ruby' },
+    { script: 'true', language: 'bash' },
   ]) assert.equal(jobSchema.safeParse(value).success, false);
 });
 
 test('missing evidence fails the experiment action without recording evidence or an uncertain action', async t => {
   const server = await provider((_body, index) => index === 0
-    ? call('experiment', { script: 'cat "$REI_INPUT"', evidenceId: 999_999 }, 'missing-input')
+    ? call('experiment', { python: 'print("missing evidence")', evidenceId: 999_999 }, 'missing-input')
     : answer('The evidence item was missing, so I completed without running an experiment.'));
   t.after(() => server.close());
   const config = fixture(t, server.url, { kind: 'docker', socket: '/no-such-rei2.sock', allowEvidence: true });

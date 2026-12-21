@@ -9,7 +9,7 @@ try {
   if (target.kind !== 'docker') throw new Error('Expected local worker');
   const data = await readBytes(process.stdin, maxJobBytes);
   const job = jobSchema.parse(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data)));
-  const result = await localJob(target.socket, job.script, AbortSignal.timeout(80_000), job.input);
+  const result = await localJob(target.socket, job.script, AbortSignal.timeout(80_000), job.input, job.language);
   process.stdout.write(JSON.stringify(result));
 } catch {
   process.exitCode = 1;

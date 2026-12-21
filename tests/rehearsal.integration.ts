@@ -19,7 +19,10 @@ test('joined rehearsal recovers a mission, runs a sandboxed experiment, and revi
       case 2: return answer('Observation saved and a wake is due.');
       case 3: return call('experiment', {
         evidenceId: 1,
-        script: `python3 -c 'import csv,os; rows=list(csv.DictReader(open(os.environ["REI_INPUT"]))); print("rows=%d sum=%d" % (len(rows), sum(int(r["value"]) for r in rows)))'`,
+        python: `import csv, os
+with open(os.environ["REI_INPUT"], newline="") as data:
+    rows = list(csv.DictReader(data))
+print("rows=%d sum=%d" % (len(rows), sum(int(r["value"]) for r in rows)))`,
       }, 'experiment-csv');
       case 4: return call('record_finding', {
         claim: 'The CSV contains one row with value 7.', caveats: 'This conclusion covers only the supplied row.', sources: [1, 2],
@@ -75,6 +78,7 @@ test('joined rehearsal recovers a mission, runs a sandboxed experiment, and revi
   assert.equal((await executeWork(store, followWork, signal)).state, 'completed');
   const experiment = store.one<{id: number; content: string; source: string}>("SELECT id,content,source FROM evidence WHERE kind='experiment'");
   assert.deepEqual(JSON.parse(experiment.content), { exitCode: 0, stdout: 'rows=1 sum=7\n', stderr: '' });
+  assert.equal(JSON.parse(experiment.source).language, 'python');
   assert.deepEqual(JSON.parse(experiment.source).input, { id: 1, digest: digest('name,value\nexample,7\n') });
   assert.equal(store.one<{n: number}>('SELECT count(*) AS n FROM findings').n, 1);
   assert.deepEqual(JSON.parse(store.one<{sources: string}>('SELECT sources FROM findings').sources), [1, 2]);

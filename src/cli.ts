@@ -96,8 +96,9 @@ async function main() {
         if (config.model.pricing.kind === 'metered' && !credential('model')) throw new InputError('Missing model key');
         if (config.execution) {
           const result = config.execution.allowEvidence ?
-            await runJob(config.execution, 'cat "$REI_INPUT"', stop.signal, 'rei2-ok') :
-            await runJob(config.execution, 'printf rei2-ok', stop.signal);
+            await runJob(config.execution, 'import os\nprint(open(os.environ["REI_INPUT"]).read(), end="")',
+              stop.signal, 'rei2-ok', 'python') :
+            await runJob(config.execution, 'print("rei2-ok", end="")', stop.signal, undefined, 'python');
           if (result.exitCode !== 0 || result.stdout !== 'rei2-ok') throw new InputError('Failed execution probe');
         }
         print({ ...integrity, revision, execution: config.execution?.kind ?? 'disabled',

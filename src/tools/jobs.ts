@@ -13,7 +13,9 @@ const timeoutSeconds = 60;
 const maxBytes = 64 * 1024;
 export const scriptSchema = z.string().min(1).max(16_384).refine(text => !text.includes('\0') && text.isWellFormed());
 const observation = z.string().max(256_000).refine(text => text.isWellFormed() && Buffer.byteLength(text) <= 256_000);
-export const jobSchema = z.strictObject({ script: scriptSchema, input: observation.optional() });
+const language = z.enum(['python', 'shell']);
+type Language = z.infer<typeof language>;
+export const jobSchema = z.strictObject({ script: scriptSchema, input: observation.optional(), language: language.optional() });
 // Includes the worst-case six JSON bytes per escaped control character.
 export const maxJobBytes = 1_700_000;
 
@@ -38,7 +40,7 @@ except (ValueError, OSError):
 if not ok:
     sys.exit(125)
 # Input bytes arrive through stdin. No host paths, mounts or model-selected
-# names are involved. The kernel seals the memory file before the shell starts.
+# names are involved. The kernel seals the memory file before the interpreter starts.
 try:
     job = json.load(sys.stdin.buffer)
     env = {'HOME':'/tmp','PATH':'/usr/local/bin:/usr/bin:/bin'}
@@ -53,7 +55,9 @@ try:
         os.lseek(fd, 0, os.SEEK_SET)
         fds = (fd,)
         env['REI_INPUT'] = '/proc/self/fd/' + str(fd)
-    rc = subprocess.run(['/bin/sh', '-s'], input=job['script'].encode('utf-8'),
+    # The interpreter and its flags are fixed. Source is data on stdin.
+    command = {'shell': ['/bin/sh', '-s'], 'python': [sys.executable, '-I', '-S', '-']}
+    rc = subprocess.run(command[job.get('language', 'shell')], input=job['script'].encode('utf-8'),
                         pass_fds=fds, env=env, timeout=${timeoutSeconds}).returncode
 except (AttributeError, KeyError, ValueError, OSError):
     sys.exit(125)
@@ -118,8 +122,8 @@ async function processIO(file: string, args: string[], input: string, signal: Ab
   }
 }
 
-export async function localJob(socket: string, script: string, signal: AbortSignal, input?: string): Promise<Report> {
-  const job = jobSchema.parse({ script, input });
+export async function localJob(socket: string, script: string, signal: AbortSignal, input?: string, language?: Language): Promise<Report> {
+  const job = jobSchema.parse({ script, input, language });
   const name = 'rei2-job-' + randomUUID();
   const timeout = AbortSignal.timeout((timeoutSeconds + 15) * 1000);
   let result: Report;
@@ -139,10 +143,10 @@ export async function localJob(socket: string, script: string, signal: AbortSign
   return result;
 }
 
-export async function runJob(target: Execution, raw: string, signal: AbortSignal, input?: string): Promise<Report> {
+export async function runJob(target: Execution, raw: string, signal: AbortSignal, input?: string, language?: Language): Promise<Report> {
   if (input !== undefined && !target.allowEvidence) throw new PolicyError('Experiment evidence input is disabled');
-  const job = jobSchema.parse({ script: raw, input });
-  if (target.kind === 'docker') return localJob(target.socket, job.script, signal, job.input);
+  const job = jobSchema.parse({ script: raw, input, language });
+  if (target.kind === 'docker') return localJob(target.socket, job.script, signal, job.input, job.language);
   // The remote key must have a forced command pointing to our fixed runner.
   // Never interpolate model-controlled data into an SSH command.
   try {
@@ -154,20 +158,30 @@ export async function runJob(target: Execution, raw: string, signal: AbortSignal
 }
 
 export function experimentTool(ctx: Context, target: Execution) {
-  const description = 'Run shell with Python 3 in a disposable offline sandbox. 60 s, 192 MiB. Print results to stdout.';
-  const script = z.strictObject({ script: scriptSchema });
-  const schema = target.allowEvidence ? script.extend({ evidenceId: z.int().positive().optional() }) : script;
+  const description = 'Run one offline experiment (60 s, 192 MiB). For Python use the python field with raw source. ' +
+    'Python 3 standard library only, including csv and statistics. No pandas, NumPy, network or package installs. ' +
+    'For a POSIX shell use script instead. Supply exactly one field. Print measurements and check the exit code.';
+  const code = z.strictObject({
+    python: scriptSchema.describe('Raw Python code, without shell commands or code fences.').optional(),
+    script: scriptSchema.describe('POSIX shell script. Omit when using python.').optional(),
+  });
+  const argsSchema = target.allowEvidence ? code.extend({ evidenceId: z.int().positive().optional() }) : code;
+  const schema = argsSchema.refine(args => (args.python === undefined) !== (args.script === undefined));
   return tool(ctx, 'experiment', description + (target.allowEvidence ?
-    ' Supply evidenceId to open that exact observation as the read-only file "$REI_INPUT" (up to 256000 bytes).' : ''),
+    ' With evidenceId, the only input is the read-only snapshot (up to 256000 bytes). ' +
+    'Use import os and open(os.environ["REI_INPUT"]) in Python. The original filename is unavailable.' : ''),
     schema, async (args, signal) => {
-      const { script } = args;
+      const script = args.python ?? args.script!;
+      const language = args.python === undefined ? 'shell' : 'python';
       const item = 'evidenceId' in args && typeof args.evidenceId === 'number' ? evidence(ctx.store, args.evidenceId) : undefined;
       if (item && !observation.safeParse(item.content).success) throw new InputError('Experiment input exceeds 256000 bytes');
-      const result = await runJob(target, script, signal, item?.content);
+      const result = await runJob(target, script, signal, item?.content, language);
       const content = JSON.stringify(result);
-      return { output: content, evidence: {
+      const output = result.exitCode === 0 ? content :
+        'Experiment failed. Check stderr before drawing conclusions.\n' + content;
+      return { output, evidence: {
         kind: 'experiment', title: 'Experiment (exit ' + result.exitCode + ')',
-        content, source: { script, image, target: target.kind, timeoutSeconds,
+        content, source: { language, script, image, target: target.kind, timeoutSeconds,
           ...(item && { input: { id: item.id, digest: item.digest } }) },
       } };
     });

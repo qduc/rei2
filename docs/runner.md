@@ -13,11 +13,11 @@ docker info --format '{{.CgroupVersion}} {{.CgroupDriver}} {{json .SecurityOptio
 docker pull python@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e
 ```
 
-For rootless Docker, confirm `rootless`, cgroup version `2`, a working systemd cgroup driver and controller delegation. The machine must support memory and swap accounting. The job's fixed Python supervisor verifies the effective limits inside the container before accepting the shell input. If any required control is missing, the job refuses to start. Fix the host or remove the grant.
+For rootless Docker, confirm `rootless`, cgroup version `2`, a working systemd cgroup driver and controller delegation. The machine must support memory and swap accounting. The job's fixed Python supervisor verifies the effective limits inside the container before accepting the program. If any required control is missing, the job refuses to start. Fix the host or remove the grant.
 
 | Resource | Bound |
 | --- | --- |
-| Command | Up to 16,384 characters delivered on stdin to `/bin/sh`. Python 3 is available. |
+| Command | Up to 16,384 UTF-16 code units of source delivered on stdin to Python 3 or `/bin/sh`. |
 | Optional input | One captured observation, up to 256,000 UTF-8 bytes, in a sealed in-memory file. Disabled by default. |
 | Host access | No bind mounts, host sockets, credentials, external network or retained working directory |
 | Container | UID/GID 65534, all capabilities dropped, no new privileges, read-only root, no image pull |
@@ -26,6 +26,19 @@ For rootless Docker, confirm `rootless`, cgroup version `2`, a working systemd c
 | Results | 64 KiB per output stream. The retained evidence includes the script, image digest, target kind, exit code and output. |
 
 Tool responses to the model have an additional byte ceiling. The agent can retrieve more of the retained output by evidence ID. A cancelled SSH connection may leave its isolated job running until the target's own deadline. Review uncertain actions before resubmission.
+
+## Running a calculation
+
+The `experiment` tool accepts exactly one of `python` for raw Python 3.13 source and `script` for a POSIX shell script. Python runs directly in isolated mode with the standard library. The image has no pandas or NumPy and jobs cannot install packages from the network. The supervisor passes the source on stdin to a fixed interpreter. A Python experiment can read a retained CSV as follows.
+
+```json
+{
+  "python": "import csv, os\nwith open(os.environ['REI_INPUT'], newline='') as data:\n    print(sum(1 for _ in csv.DictReader(data)))",
+  "evidenceId": 1
+}
+```
+
+Check `exitCode` and the actual output before trusting a result. Failed jobs are retained as observations. The provenance includes the interpreter, source, pinned image and any input digest. Earlier records without `language` used the shell. Upgrade both ends of an SSH deployment together. The new `doctor` probe exercises direct Python.
 
 ## Supplying an observation
 

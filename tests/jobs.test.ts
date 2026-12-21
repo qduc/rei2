@@ -25,7 +25,8 @@ test('docker arguments enforce the isolated, resource-limited immutable runner',
   assert.equal(args.includes('-i'), true);
   assert.equal(args.includes('--entrypoint=python3'), true);
   const supervisor = args.at(-1) ?? '';
-  assert.match(supervisor, /subprocess\.run\(\['\/bin\/sh', '-s'\]/);
+  assert.ok(supervisor.includes("'shell': ['/bin/sh', '-s']"));
+  assert.ok(supervisor.includes("'python': [sys.executable, '-I', '-S', '-']"));
   assert.equal(args.includes('/bin/sh'), false);
   assert.equal(args.includes('model supplied script'), false);
 });

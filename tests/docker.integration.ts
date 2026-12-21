@@ -45,6 +45,19 @@ PY
   assert.equal(clean.exitCode, 0);
 });
 
+test('direct Python reads evidence without shell expansion', async () => {
+  const data = "item,price\nit's,$42\n";
+  const result = await runJob({ ...target, allowEvidence: true }, `
+import csv
+import os
+
+with open(os.environ['REI_INPUT'], newline='') as source:
+    row = list(csv.reader(source))[1]
+print(row[0] + '|' + row[1])
+`, AbortSignal.timeout(25_000), data, 'python');
+  assert.deepEqual(result, { exitCode: 0, stdout: "it's|$42\n", stderr: '' });
+});
+
 test('bound stdout and terminate cancelled jobs', async () => {
   await assert.rejects(runJob(target, "python3 -c 'print(0x10000 * \"x\")'", AbortSignal.timeout(25_000)),
     /output limit/);

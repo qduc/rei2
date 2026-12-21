@@ -81,6 +81,15 @@ test('real SSH runner accepts pinned host and rejects a wrong host key', async (
     const withInput = await runJob({ ...target(knownHosts), allowEvidence: true },
       'cat "$REI_INPUT"', AbortSignal.timeout(30_000), 'line one\n# untrusted shell text $(exit 42)\nłódź');
     assert.deepEqual(withInput, { exitCode: 0, stdout: 'line one\n# untrusted shell text $(exit 42)\nłódź', stderr: '' });
+    const python = await runJob({ ...target(knownHosts), allowEvidence: true }, `
+import csv
+import os
+
+with open(os.environ['REI_INPUT'], newline='') as source:
+    row = list(csv.reader(source))[1]
+print(row[0] + '|' + row[1])
+`, AbortSignal.timeout(30_000), "item,price\nit's,$42\n", 'python');
+    assert.deepEqual(python, { exitCode: 0, stdout: "it's|$42\n", stderr: '' });
     await assert.rejects(runJob(target(badKnownHosts), 'python3 -c "print(42)"', AbortSignal.timeout(15_000)),
       /Remote job outcome uncertain/);
   } finally {

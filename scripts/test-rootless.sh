@@ -40,6 +40,11 @@ dropin="$home/.config/systemd/user/docker.service.d"
 as_runner mkdir -p "$dropin"
 printf '[Service]\nEnvironment=HOME=%s XDG_RUNTIME_DIR=%s DBUS_SESSION_BUS_ADDRESS=unix:path=%s/bus\nUnsetEnvironment=XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME DOCKER_CONFIG DOCKER_HOST DOCKER_CONTEXT\n' \
   "$home" "$runtime" "$runtime" | as_runner tee "$dropin/identity.conf" >/dev/null
+# This engine runs only --network=none jobs. It has no bridge to forward
+# through and no reason to configure netfilter inside the user namespace.
+as_runner mkdir -p "$home/.config/docker"
+printf '%s\n' '{"bridge":"none","iptables":false,"ip6tables":false,"ip-forward":false,"ip-masq":false}' |
+  as_runner tee "$home/.config/docker/daemon.json" >/dev/null
 if ! as_runner dockerd-rootless-setuptool.sh install; then
   sudo journalctl --no-pager -n 60 "_UID=$uid"
   exit 1
@@ -51,6 +56,17 @@ engine() {
 engine info --format '{{json .SecurityOptions}}' | grep rootless
 [[ $(engine info --format '{{.CgroupVersion}}') == 2 ]]
 engine pull python@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e
+engine info --format '{{.CgroupDriver}} {{.CgroupVersion}} {{.ServerVersion}}'
+# Reveal engine setup errors here. The forced SSH command deliberately hides
+# host diagnostics from remote callers.
+as_runner node --input-type=module - "$socket" <<'JS'
+import { spawnSync } from 'node:child_process';
+import { dockerArgs } from './dist/tools/jobs.js';
+const { status, stdout } = spawnSync('docker', dockerArgs(process.argv[2], 'rei2-job-preflight'), {
+  input: 'printf ready', stdio: ['pipe', 'pipe', 'inherit'], timeout: 80000,
+});
+if (status !== 0 || stdout?.toString() !== 'ready') throw Error('Runner preflight exit ' + status);
+JS
 echo '{"script":"python3 -c \"print(6 * 7)\""}' |
   as_runner env SSH_ORIGINAL_COMMAND=rei2-experiment REI_DOCKER_SOCKET="$socket" node dist/runner.js |
   jq -e '.exitCode == 0 and .stdout == "42\n" and .stderr == ""'

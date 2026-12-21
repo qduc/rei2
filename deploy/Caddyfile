@@ -1,0 +1,20 @@
+# Replace both names and set the two HTTPS origins in /etc/rei2/config.json.
+# The second host must have no shared cookies, research routes or login.
+rei.example.org {
+	header Strict-Transport-Security "max-age=2592000"
+	request_body {
+		max_size 64KiB
+	}
+	reverse_proxy 127.0.0.1:3021
+}
+
+canvas.example.net {
+	header Strict-Transport-Security "max-age=2592000"
+	handle /frame {
+		reverse_proxy 127.0.0.1:3021 {
+			header_up -Cookie
+			header_up -Authorization
+		}
+	}
+	respond 404
+}

@@ -13,6 +13,8 @@
     "check": "npm run typecheck && npm run build && npm test",
     "start": "node dist/cli.js serve",
     "rei2": "node dist/cli.js",
+    "package": "bash scripts/package.sh",
+    "test:ssh": "node --test --test-timeout=90000 tests/ssh.integration.ts",
     "test:docker": "node --test --test-timeout=120000 tests/docker.integration.ts",
     "test:browser": "node --test --test-timeout=45000 tests/browser.integration.ts"
   },

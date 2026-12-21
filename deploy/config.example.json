@@ -1,0 +1,31 @@
+{
+  "stateDir": "/var/lib/rei2",
+  "model": {
+    "url": "http://127.0.0.1:8080/v1/chat/completions",
+    "name": "local-model",
+    "contextTokens": 16384,
+    "maxOutputTokens": 3072,
+    "pricing": { "kind": "local" }
+  },
+  "limits": {
+    "maxModelCalls": 8,
+    "maxToolCalls": 12,
+    "turnMs": 300000,
+    "requestMs": 120000,
+    "runMicros": 0,
+    "dayMicros": 0,
+    "trialMicros": 0,
+    "dailyTokens": 250000,
+    "trialTokens": 1000000,
+    "storageMiB": 256,
+    "minWakeSeconds": 300,
+    "maxConsecutiveWakes": 12
+  },
+  "http": {
+    "origin": "http://127.0.0.1:3021",
+    "frameOrigin": "http://localhost:3021",
+    "port": 3021,
+    "canvasFiles": []
+  },
+  "fetchHosts": []
+}

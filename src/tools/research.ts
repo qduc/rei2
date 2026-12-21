@@ -46,7 +46,7 @@ export function researchTools(ctx: Context): Tool[] {
   }
   if (work.kind === 'once') return tools;
   if (store.config.fetchHosts.length) tools.push(fetchTool(ctx, store.config.fetchHosts));
-  if (store.config.http?.frameOrigin && store.config.http.canvasFiles.length) tools.push(designTool(ctx));
+  if (readRoot && store.config.http?.frameOrigin && store.config.http.canvasFiles.length) tools.push(designTool(ctx));
   if (store.config.execution) tools.push(experimentTool(ctx, store.config.execution));
 
   tools.push(

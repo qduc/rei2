@@ -187,11 +187,11 @@ test('MCP distinguishes an unknown ID from a damaged source when following a cit
   const reader = await f.makeClient(['read']);
   try {
     const workItem = textJson(await reader.client.callTool({ name: 'work', arguments: { id: work } })) as {
-      evidence: Array<{ id: number }>;
+      evidence: Array<{ id: number; kind: string }>;
       findings: Array<{ id: number; sources: number[] }>;
       followUps: unknown[];
     };
-    assert.deepEqual(workItem.evidence, [{ id: fileId }, { id: experimentId }]);
+    assert.deepEqual(workItem.evidence, [{ id: fileId, kind: 'file' }, { id: experimentId, kind: 'experiment' }]);
     assert.deepEqual(workItem.findings, [{ id: 1, sources: [fileId, experimentId] }]);
     assert.deepEqual(workItem.followUps, []);
 

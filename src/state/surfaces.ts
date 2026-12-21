@@ -78,7 +78,8 @@ export function canvasInput(store: Store, source: number, automatic: boolean) {
   if (!config?.frameOrigin) throw new InputError('No canvas host');
   if (automatic && (data.kind !== 'file' || data.source.canvasCleared !== true ||
       !store.config.readRoot || !config.canvasFiles.includes(String(data.source.path)))) {
-    throw new InputError('Evidence is not cleared for an executable surface');
+    throw new InputError('Evidence is not cleared for an executable surface. Use read_file on a currently cleared path ' +
+      'and pass the resulting file evidence ID to request_surface.');
   }
   if (Buffer.byteLength(data.content) > 32_000) throw new InputError('Select a smaller input for the canvas');
   return data.content;

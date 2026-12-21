@@ -44,7 +44,7 @@ export const getWork = (store: Store, id: number) => store.get<Work>('SELECT * F
 // Read committed records independently of the model's final text.
 export function workRecords(store: Store, id: number) {
   return {
-    evidence: store.all<{ id: number }>('SELECT id FROM evidence WHERE work=? ORDER BY id', id),
+    evidence: store.all<{ id: number; kind: string }>('SELECT id,kind FROM evidence WHERE work=? ORDER BY id', id),
     findings: workFindings(store, id),
     followUps: store.all<Pick<Work, 'id' | 'kind' | 'due' | 'status'>>(
       'SELECT id,kind,due,status FROM work WHERE parent=? ORDER BY id', id),

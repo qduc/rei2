@@ -74,7 +74,7 @@ Deliver the replacement through a secure channel and verify the previous key get
 
 The primary origin serves a private viewer. Sign in with the `viewer` credential, never the MCP key. The session is host-only, HttpOnly and SameSite Strict, uses Secure cookies on HTTPS, and expires after 12 hours. The frame site receives a static bootstrap. It has no access to login cookies by design.
 
-For an automatic design request, the exact relative filename needs clearance when Rei2 reads it, when it requests a page and when the queued design starts. Removing the grant blocks pending automatic requests. Use `disable` to revoke a page that already exists, including feedback-driven revisions. A local operator may clear one non-sensitive evidence record explicitly. The entire content of that record is supplied to the design turn. Only approve data safe to disclose even if the generated script misbehaves.
+For an automatic design request, the exact relative filename needs clearance when Rei2 reads it, when it requests a page and when the queued design starts. The page request uses the ID returned by `read_file`. An experiment that used the same CSV has a different ID and needs its own approval. Removing the grant blocks pending automatic requests. Use `disable` to revoke a page that already exists, including feedback-driven revisions. A local operator may clear one non-sensitive evidence record explicitly. The entire content of that record is supplied to the design turn. Only approve data safe to disclose even if the generated script misbehaves.
 
 ```sh
 sudo rei2 evidence 3

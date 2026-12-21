@@ -11,9 +11,10 @@ import { finishWork, getWork, operator, recover, startWork, status, workRecords,
 import { canvasTurn } from './tools/canvas.ts';
 import { researchTools } from './tools/research.ts';
 
-function ids(rows: { id: number }[]) {
+function ids(rows: { id: number; kind?: string }[]) {
   if (!rows.length) return 'none';
-  return rows.slice(0, 12).map(row => row.id).join(', ') + (rows.length > 12 ? ' (more omitted)' : '');
+  return rows.slice(0, 12).map(row => row.kind ? row.id + ' (' + row.kind + ')' : row.id)
+    .join(', ') + (rows.length > 12 ? ' (more omitted)' : '');
 }
 
 function context(store: Store, work: Work) {

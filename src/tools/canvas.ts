@@ -5,8 +5,10 @@ import { tool, type Context } from './registry.ts';
 
 export function designTool(ctx: Context) {
   const files = ctx.store.config.http?.canvasFiles ?? [];
-  return tool(ctx, 'request_surface', 'Ask to create or update a private interactive page about file evidence. Cleared files: ' + files.join(', '),
-    z.strictObject({ evidenceId: z.int().positive() }), async ({ evidenceId }) => ({
+  return tool(ctx, 'request_surface', 'Request a private interactive page from a cleared file. Use the evidence ID ' +
+    'returned by read_file for one of these paths: ' + files.join(', ') +
+    '. Notes, experiments and fetched pages require separate operator approval.',
+    z.strictObject({ evidenceId: z.int().positive().describe('File evidence ID returned by read_file.') }), async ({ evidenceId }) => ({
       commit: () => 'Design work #' + requestSurface(ctx.store, evidenceId, ctx.work),
     }));
 }

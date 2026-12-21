@@ -95,7 +95,7 @@ test('a later visit distinguishes an earlier report from saved records', async t
   const laterRequest = server.requests.at(-1)!;
   const laterContext = laterRequest.messages.map(message => message.content ?? '').join('\n');
   assert.match(laterContext, /I saved finding #99\./);
-  assert.match(laterContext, /Evidence IDs: 1/);
+  assert.match(laterContext, /Evidence IDs: 1 \(file\)/);
   assert.match(laterContext, /Finding IDs: none/);
   assert.match(laterContext, /Follow-up IDs: 2/);
   assert.equal(store.one<{ n: number }>('SELECT count(*) AS n FROM findings').n, 0);

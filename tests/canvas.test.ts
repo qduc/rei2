@@ -132,6 +132,49 @@ test('general work cannot request a canvas for a note or uncleared file', async 
   assert.equal(store.one<{ n: number }>("SELECT count(*) AS n FROM work WHERE kind='surface'").n, 0);
 });
 
+test('a denied experiment can be followed by a cleared file request', async t => {
+  const server = await provider((_body, index) => {
+    if (index === 0) return call('request_surface', { evidenceId: 1 }, 'request-experiment');
+    if (index === 1) return call('read_file', { path: 'public.txt' }, 'read-public');
+    if (index === 2) return call('request_surface', { evidenceId: 2 }, 'request-public-file');
+    if (index === 3) return answer('Queued the cleared file.');
+    return call('publish_surface', { title: 'Public rows', html: '<p>PUBLIC ROWS</p>', events: [] }, 'publish');
+  });
+  t.after(() => server.close());
+  const store = setup(t, server.url);
+  command(store, 'local', { type: 'mission', text: 'Design a page for the experiment.' }, 'mission-experiment');
+  const work = startWork(store)!;
+  const experiment = saveEvidence(store, work.id, {
+    kind: 'experiment', title: 'Synthetic experiment', content: `Private experiment result: ${marker}`, source: { script: 'synthetic' },
+  });
+  assert.equal(experiment, 1);
+  assert.equal((await executeWork(store, work, new AbortController().signal)).state, 'completed');
+  assert.equal(store.one<{ n: number }>("SELECT count(*) AS n FROM work WHERE kind='surface' AND status='queued'").n, 1);
+  assert.equal(store.get<{ prompt: string }>("SELECT prompt FROM work WHERE kind='surface' AND status='queued'")?.prompt, '2');
+  const actions = store.all<{ result: string }>("SELECT result FROM actions WHERE name='request_surface' ORDER BY id");
+  assert.equal(actions.length, 2);
+  assert.match(JSON.parse(actions[0]!.result).output, /read_file/);
+  assert.equal(JSON.parse(actions[1]!.result).isError, false);
+
+  const design = startWork(store)!;
+  assert.equal((await executeWork(store, design, new AbortController().signal)).state, 'completed');
+  const serialized = JSON.stringify(server.requests[4]!.messages);
+  assert.match(serialized, /PUBLIC ROWS/);
+  assert.doesNotMatch(serialized, new RegExp(marker));
+  assert.equal(page(store, 2)?.id, 1);
+});
+
+test('canvas files do not offer request_surface when file reading is disabled', async t => {
+  const server = await provider(() => answer('No canvas tool is available.'));
+  t.after(() => server.close());
+  const store = setup(t, server.url);
+  delete store.config.readRoot;
+  command(store, 'local', { type: 'mission', text: 'Offer an available page tool.' }, 'mission-no-read-root');
+  const work = startWork(store)!;
+  assert.equal((await executeWork(store, work, new AbortController().signal)).state, 'completed');
+  assert.ok(!server.requests[0]!.tools?.some(tool => tool.function.name === 'request_surface'));
+});
+
 test('queued model canvas rechecks clearance after restart; local selection uses its retained snapshot', async t => {
   const server = await provider((_body, index) => {
     if (index === 0) return call('read_file', { path: 'public.txt' }, 'read-public');

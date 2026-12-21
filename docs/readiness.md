@@ -20,8 +20,10 @@ The demonstrations used synthetic records and disposable infrastructure. Real in
 ## What the checks exposed
 
 - The smallest test model sometimes announced a plan without calling the scheduler. A durable queued wake is the evidence of a follow-up.
+- A model mistook a cached read after scheduling for a future observation. The tool now labels cached results. Wake instructions distinguish a fresh visit and the prior work carries a timestamp.
 - One test client retrieved the right CSV and misread the winning row. A larger model using the same client and inputs returned the correct result. Retaining the source makes this failure checkable. Two examples cannot establish a model ranking.
 - One generated page declared events without wiring a control. Another rendered labels with zero-height bars. The host now rejects missing event wiring and exact duplicate publications, and can report script error classes or a count of collapsed elements. A working event and a valid HTML bundle alone do not validate a chart.
+- Copying a test CSV into a script could hide a transcription error. [The updated rehearsal](https://github.com/qduc/rei2/actions/runs/50866330814) changed the original CSV after capture and computed on the sealed, digest-verified snapshot. Both the Docker and SSH paths were exercised.
 - A five-minute implicit HTTP timeout interrupted slow local generation. A single bounded native request now uses the configured deadline. Uncertain usage stays reserved until independently reconciled.
 - An opaque iframe can navigate itself. Only explicitly non-sensitive material belongs in an executable document, even behind authentication.
 

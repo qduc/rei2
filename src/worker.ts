@@ -22,13 +22,25 @@ function context(store: Store, work: Work) {
     if (work.mission) {
       instructions.push('Mission: ' + store.one<{text: string}>('SELECT text FROM missions WHERE id=?', work.mission).text);
     }
-    instructions.push('You may pursue a useful next question with schedule_wake. A stated plan has no effect without a successful tool call. Without a wake you sleep until new input.');
+    const { model, limits, trialEndsAt } = store.config;
+    const now = Date.now();
+    const usage = spend(store, work.id, now);
+    const actions = store.one<{ n: number }>('SELECT count(*) AS n FROM actions WHERE work=?', work.id).n;
+    const tokens = Math.min(limits.dailyTokens - usage.dayTokens, limits.trialTokens - usage.tokens);
+    const micros = Math.min(limits.runMicros - usage.runMicros, limits.dayMicros - usage.dayMicros, limits.trialMicros - usage.micros);
+    instructions.push('Trial ends ' + trialEndsAt + '. Remaining at start of this attempt: at most ' +
+      (limits.maxModelCalls - usage.runCalls) + ' model requests including this one, ' +
+      (limits.maxToolCalls - actions) + ' new actions, ' + tokens + ' tokens' +
+      (model.pricing.kind === 'metered' ? ', ' + micros + ' microdollars' : '') + '. Leave room to finish.');
+    instructions.push(work.depth < limits.maxConsecutiveWakes ?
+      'You may pursue a useful next question with schedule_wake. A stated plan has no effect without a successful tool call. Without a wake you sleep until new input.' :
+      'This chain has reached its autonomous wake limit. Finish this visit and wait for new input.');
     instructions.push('Keep useful evidence. Cite evidence by ID. Identical tool calls reuse a cached result within this work item.');
     if (work.kind === 'wake') {
       instructions.push('This is the scheduled wake due ' + new Date(work.due).toISOString() +
         '. You can now take fresh observations. Prior reports describe earlier work.');
     }
-    instructions.push('Current UTC time: ' + new Date().toISOString());
+    instructions.push('Current UTC time: ' + new Date(now).toISOString());
     // Small, bounded working context. Full evidence and earlier notes remain
     // independently addressable when the context window rolls over.
     const recent = store.all<Work>(`SELECT * FROM work WHERE mission IS ? AND status='completed'

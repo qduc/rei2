@@ -124,6 +124,13 @@ test('worker crash recovers the completed read action without executing it again
   assert.equal(stopped.code, 0, replacement.stderr);
 
   assert.equal(p.requests.length, 3);
+  const start = p.requests[0].messages.find(m => m.role === 'system')?.content ?? '';
+  const resumed = p.requests[2].messages.find(m => m.role === 'system')?.content ?? '';
+  assert.match(start, /8 model requests including this one, 12 new actions, 100000 tokens/);
+  // The first response measured 15 tokens. The interrupted dispatch still
+  // reserves 4,096 input and 128 output tokens and the read is committed.
+  assert.match(resumed, /6 model requests including this one, 11 new actions, 95761 tokens/);
+  assert.match(resumed, /Trial ends 2099-01-01/);
   const db = new DatabaseSync(join(stateDir, 'rei2.sqlite'), { readOnly: true });
   try {
     const evidence = db.prepare('SELECT kind,title,content,digest FROM evidence WHERE work=?').all(workId) as Array<{

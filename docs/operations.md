@@ -31,7 +31,7 @@ echo '{"instruction":"Inspect rows.csv and record what you can verify. Choose a 
   | sudo rei2 message rehearsal-001
 ```
 
-With no active trial the work waits. Setting a mission requires a local operator and an idle worker. It cancels queued work from the previous mission. Prior evidence remains accessible in the same database. A timed follow-up needs a successful `schedule_wake` call and a completed parent. One wake is permitted per item. Exact repeats with no new observation are refused, and a configurable depth limit stops autonomous chains.
+With no active trial the work waits. Setting a mission requires a local operator and an idle worker. It cancels queued work from the previous mission. Prior evidence remains accessible in the same database. Rei2 can retrieve earlier claims with `list_findings` and inspect an experiment's original script, image and input digest with `read_evidence` using `part=source`. These tools return continuation offsets for long records. At each research attempt the model sees its remaining allowance and trial deadline. The worker enforces those limits separately. A timed follow-up needs a successful `schedule_wake` call and a completed parent. One wake is permitted per item. Exact repeats with no new observation are refused, and a configurable depth limit stops autonomous chains.
 
 ## Assistant access
 

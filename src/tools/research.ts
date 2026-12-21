@@ -1,7 +1,8 @@
 import type { Tool } from '@qduc/agent-core';
 import { z } from 'zod';
 import { InputError } from '../errors.ts';
-import { evidence, listEvidence } from '../state/evidence.ts';
+import { utf8Prefix } from '../bytes.ts';
+import { evidence, findings, listEvidence } from '../state/evidence.ts';
 import { enqueue } from '../state/work.ts';
 import { readText } from './read.ts';
 import { fetchTool } from './fetch.ts';
@@ -11,6 +12,21 @@ import { tool, type Context } from './registry.ts';
 
 const id = z.int().positive();
 const title = z.string().trim().min(1).max(160);
+
+const offset = z.int().nonnegative().optional();
+
+// Use a UTF-16 offset, like String.slice, but enforce the byte budget on
+// complete Unicode code points. The first line is always host metadata.
+function fragment(label: string, text: string, limit: number, start = 0) {
+  if (start > text.length || (start && /[\uDC00-\uDFFF]/.test(text[start] ?? ''))) {
+    throw new InputError('Invalid offset. Use the nextOffset returned by this tool.');
+  }
+  const remaining = text.slice(start);
+  const available = limit - Buffer.byteLength(label) - 1;
+  if (Buffer.byteLength(remaining) <= available) return { output: label + '\n' + remaining };
+  const part = utf8Prefix(remaining, available - 32);
+  return { output: label + ' nextOffset=' + (start + part.length) + '\n' + part };
+}
 
 export function researchTools(ctx: Context): Tool[] {
   const { store, work } = ctx;
@@ -42,11 +58,15 @@ export function researchTools(ctx: Context): Tool[] {
       z.strictObject({ query: z.string().max(200).optional(), before: id.optional() }), async input => ({
         output: JSON.stringify(listEvidence(store, input.query, input.before)),
       })),
-    tool(ctx, 'read_evidence', 'Get evidence by ID. Offset is a character index for longer content.',
-      z.strictObject({ id, offset: z.int().nonnegative().optional() }), async input => {
-        const item = evidence(store, input.id);
-        return { output: `${item.kind} #${item.id} ${item.title}\n` + item.content.slice(input.offset ?? 0) };
+    tool(ctx, 'read_evidence', 'Read a retained observation by ID. Set part to source for provenance and experiment code. Continue with offset=nextOffset.',
+      z.strictObject({ id, part: z.enum(['content', 'source']).optional(), offset }), async input => {
+        const { kind, id, content, ...metadata } = evidence(store, input.id);
+        return fragment(kind + ' #' + id + ' ' + (input.part ?? 'content'),
+          input.part === 'source' ? JSON.stringify(metadata) : content, limits.toolBytes, input.offset);
       }),
+    tool(ctx, 'list_findings', 'Recall candidate claims, caveats and source IDs. Continue with offset=nextOffset. Pass the last ID as before for older findings.',
+      z.strictObject({ before: id.optional(), offset }), async input =>
+        fragment('Candidate findings', JSON.stringify(findings(store, input.before, 5)), limits.toolBytes, input.offset)),
     tool(ctx, 'record_finding', 'Record a candidate claim with its limitations and supporting evidence IDs for review.',
       z.strictObject({ claim: z.string().trim().min(1).max(2000), caveats: z.string().trim().min(1).max(1500),
         sources: z.array(id).min(1).max(16) }), async input => ({

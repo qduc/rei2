@@ -13,7 +13,7 @@ fi
 url=https://download.docker.com/linux/ubuntu/dists/noble/pool/stable/amd64
 engine_dir=/opt/rei2-ci-docker
 sudo install -d -m 0755 "$engine_dir"
-package() {
+install_engine_package() {
   local file="$1_${2}-1~ubuntu.24.04~noble_amd64.deb"
   curl -fsS --retry 3 -o "$RUNNER_TEMP/$file" "$url/$file"
   echo "$3  $RUNNER_TEMP/$file" | sha256sum -c -
@@ -24,10 +24,10 @@ package() {
     sudo dpkg-deb -x "$RUNNER_TEMP/$file" "$engine_dir"
   fi
 }
-package docker-ce-rootless-extras 29.9.3 68f9c68f966b7741515c7c727bd3e4bb4d507039c6117669c44b242444963471
-package docker-ce 29.9.3 c546181f0bc5f1d19085d764a3219aa86069468dbee4743fae420ee8a31809a4
-package docker-ce-cli 29.9.3 24f78a893cece8d345c4e90b5163907c047b996b747265f873743e8b0b0546d4
-package containerd.io 2.4.3 ae3acbe649ceb2bb957d4267a6bc685e40f601370d7aff06d82af340b57ab044
+install_engine_package docker-ce-rootless-extras 29.9.3 68f9c68f966b7741515c7c727bd3e4bb4d507039c6117669c44b242444963471
+install_engine_package docker-ce 29.9.3 c546181f0bc5f1d19085d764a3219aa86069468dbee4743fae420ee8a31809a4
+install_engine_package docker-ce-cli 29.9.3 24f78a893cece8d345c4e90b5163907c047b996b747265f873743e8b0b0546d4
+install_engine_package containerd.io 2.4.3 ae3acbe649ceb2bb957d4267a6bc685e40f601370d7aff06d82af340b57ab044
 runner_path="$engine_dir/usr/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 user=rei2job
 sudo useradd --create-home --shell /bin/bash "$user"

@@ -10,9 +10,13 @@ revision=$(cat REVISION)
 [[ $revision =~ ^[0-9a-f]{40}$ && -f dist/cli.js && -d node_modules ]] || fail 'Expected a built release.'
 node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major === 24 && minor >= 15 ? 0 : 1)' ||
   fail 'Install Node 24.15+ (24.x) on the system PATH first.'
-if systemctl is-active --quiet rei2.service; then
-  fail 'Stop rei2.service before switching releases.'
-fi
+# is-active also exits nonzero during startup, auto-restart and shutdown.
+# Do not switch the release while a probe or worker is starting or stopping.
+state=$(systemctl is-active rei2.service || :)
+case "$state" in
+  inactive|failed) ;;
+  *) fail 'Stop rei2.service before switching releases.' ;;
+esac
 root=/opt/rei2
 target="$root/releases/$revision"
 if [[ ! -f $root/.managed ]]; then

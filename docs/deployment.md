@@ -37,7 +37,7 @@ sudo rei2 doctor
 sudo rei2 status
 ```
 
-The installer manages `/opt/rei2/releases/<revision>` and an atomic `current` symlink. It creates a dedicated `rei2` system user, `/var/lib/rei2` with mode 0700, the root-owned `/etc/rei2/config.json` and root-only keys in `/etc/rei2/keys/`. It refuses a running service and unmanaged paths on first install. It preserves existing configuration, keys and data on upgrades. Review the [unit](../deploy/rei2.service) and any local overrides before starting.
+The installer manages `/opt/rei2/releases/<revision>` and an atomic `current` symlink. It creates a dedicated `rei2` system user, `/var/lib/rei2` with mode 0700, the root-owned `/etc/rei2/config.json` and root-only keys in `/etc/rei2/keys/`. It refuses to switch releases while the unit is active, starting or stopping. A first install also refuses unmanaged paths. It preserves existing configuration, keys and data on upgrades. Review the [unit](../deploy/rei2.service) and any local overrides before starting.
 
 The example listens only on loopback. The service starts manually. Without `trialEndsAt` autonomous work stays queued. The viewer and MCP reader get separate random keys. The model and MCP control key files start empty. Keep empty files for disabled keys because systemd loads all four paths.
 

@@ -128,11 +128,12 @@ export function recentFeedback(store: Store, surface: number) {
 }
 
 // A page can receive many interactions before its feedback turn is due.
-// Keep its one diagnostic retrievable independently of the recent event list.
-export function browserIssue(store: Store, version: number) {
-  const row = store.get<{ name: string; value: string }>(
-    "SELECT name,value FROM feedback WHERE version=? AND substr(name,1,1)='_' LIMIT 1", version);
-  return row && { name: row.name, value: JSON.parse(row.value) as number };
+// Keep one observation per diagnostic class outside the recent event window.
+export function browserIssues(store: Store, version: number) {
+  return store.all<{ name: string; value: string }>(
+    "SELECT name,value FROM feedback WHERE version=? AND substr(name,1,1)='_' ORDER BY rowid LIMIT ?",
+    version, diagnostic.options.length)
+    .map(row => ({ name: row.name, value: JSON.parse(row.value) as number }));
 }
 
 export function interact(store: Store, surface: number, raw: unknown) {
@@ -144,16 +145,22 @@ export function interact(store: Store, surface: number, raw: unknown) {
     if (current?.id !== input.version || (!error && !(JSON.parse(current.events) as string[]).includes(input.name))) {
       throw new InputError('Unknown event or inactive version');
     }
+    let additionalDiagnostic = false;
     if (error) {
       if (!Number.isInteger(input.value) || Number(input.value) < 0 || Number(input.value) > 100000) {
         throw new InputError('Invalid diagnostic');
       }
-      if (browserIssue(store, input.version)) return { accepted: false };
+      const issues = browserIssues(store, input.version);
+      if (issues.some(issue => issue.name === input.name)) return { accepted: false };
+      additionalDiagnostic = issues.length > 0;
     }
     if (store.get('SELECT event FROM feedback WHERE event=?', input.id)) return { accepted: false };
     store.ensureCapacity();
     store.run('INSERT INTO feedback(event,surface,version,name,value,created) VALUES(?,?,?,?,?,?)',
       input.id, surface, current.id, input.name, JSON.stringify(input.value), now);
+    // Only the first diagnostic on a version can initiate a repair.
+    // Later observations enrich it without starting another automatic turn.
+    if (additionalDiagnostic) return { accepted: true };
     const existing = store.get("SELECT id FROM work WHERE kind='feedback' AND status='queued' AND prompt=?", String(surface));
     const due = now + Math.max(10, store.config.limits.minWakeSeconds) * 1000;
     const end = store.config.trialEndsAt;

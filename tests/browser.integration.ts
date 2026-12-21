@@ -168,6 +168,38 @@ test('only the viewer can reach private work and only declared observations cros
   const width = recentFeedback(store, source).at(-1)!;
   assert.equal(width.name, '_HorizontalOverflow');
   assert.equal(width.value, 27);
+  requestSurface(store, source);
+  const combined = startWork(store)!;
+  const combinedVersion = publish(store, combined, {
+    title: 'Combined mobile diagnostics',
+    html: `<!doctype html><body style="margin:0">
+      <div style="height:50%"></div>
+      <div style="width:calc(100vw + 31px)">Wide</div>
+      <script>throw new ReferenceError('private combined marker')</script>`,
+    events: [],
+  });
+  finishWork(store, combined, 'completed', null, 'ready');
+  const diagnosticNames = ['_ReferenceError', '_CollapsedHeight', '_HorizontalOverflow'];
+  for (const firstLoad of [true, false]) {
+    const reports = diagnosticNames.map(name => page.waitForResponse(response =>
+      response.url().endsWith('/events') && response.request().postDataJSON()?.name === name));
+    if (firstLoad) await page.goto(origin + '/s/' + source);
+    else await page.reload();
+    for (const response of await Promise.all(reports)) {
+      assert.equal(response.status(), 200);
+      assert.equal(response.request().postData()!.includes('private combined marker'), false);
+      assert.deepEqual(await response.json(), { accepted: firstLoad });
+    }
+  }
+  const diagnosticFeedback = recentFeedback(store, source).filter(item =>
+    item.version === combinedVersion && diagnosticNames.includes(item.name));
+  assert.deepEqual(diagnosticFeedback.map(item => item.name).sort(), [...diagnosticNames].sort());
+  assert.equal(typeof diagnosticFeedback.find(item => item.name === '_ReferenceError')?.value, 'number');
+  assert.equal(diagnosticFeedback.find(item => item.name === '_CollapsedHeight')?.value, 1);
+  assert.equal(diagnosticFeedback.find(item => item.name === '_HorizontalOverflow')?.value, 31);
+  assert.equal(JSON.stringify(diagnosticFeedback).includes('private combined marker'), false);
+  assert.deepEqual(errors, ['private combined marker', 'private combined marker']);
+  errors.length = 0;
   await page.goto(origin);
   await page.getByRole('button', { name: 'Sign out' }).click();
   await page.getByLabel('Private access key').waitFor();

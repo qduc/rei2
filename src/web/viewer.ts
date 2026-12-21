@@ -59,7 +59,7 @@ export function frame(origin: string) {
       }
       const excess = document.documentElement.scrollWidth - innerWidth;
       if (count) send({ name: '_CollapsedHeight', value: count });
-      else if (excess > 0) send({ name: '_HorizontalOverflow', value: Math.min(excess, 100000) });
+      if (excess > 0) send({ name: '_HorizontalOverflow', value: Math.min(excess, 100000) });
     }, 750);
   });
   parent.postMessage('ready', host);
@@ -117,23 +117,25 @@ function view(current: Page, frameOrigin: string, preview: boolean) {
       window.removeEventListener('message', receive);
       const channel = new MessageChannel();
       let last = 0;
-      let reported = false;
+      const reported = new Set();
       channel.port1.onmessage = async ({ data }) => {
         if (${preview}) return;
-        // A click can emit an event and throw in the same callback. Keep
-        // the first diagnostic even when the interaction was just sent.
+        // A script failure can coexist with a layout problem or a click.
         if (data.name.startsWith('_')) {
-          if (reported) return;
-          reported = true;
+          if (reported.has(data.name)) return;
+          reported.add(data.name);
         } else {
           if (Date.now() - last < 250) return;
           last = Date.now();
         }
         const body = JSON.stringify({id:crypto.randomUUID(), version:${current.id}, name:data.name, value:data.value});
-        const response = await fetch('/s/${current.surface}/events', {
+        const delivered = await fetch('/s/${current.surface}/events', {
           method:'POST', headers:{'content-type':'application/json'}, body
-        }).catch(() => null);
-        if (!response?.ok) document.querySelector('header span').textContent = 'Feedback unavailable. Reload this page.';
+        }).then(async response => {
+          const receipt = await response.json();
+          return response.ok && typeof receipt.accepted === 'boolean';
+        }).catch(() => false);
+        if (!delivered) document.querySelector('header span').textContent = 'Feedback unavailable. Reload this page.';
       };
       frame.contentWindow.postMessage({html:${js(current.html)},names:${js(JSON.parse(current.events))}}, '*', [channel.port2]);
     });

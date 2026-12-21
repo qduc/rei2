@@ -309,10 +309,8 @@ test('revision is atomic, rejects unchanged pages and preserves a concurrent loc
   assert.equal(page(store, 1), undefined);
 });
 
-test('a diagnostic survives an event burst and applies only to the active version', async t => {
-  const server = await provider((_body, i) => i === 0
-    ? call('publish_surface', { title: 'Fixed', html: '<p>7</p>', events: [] }, 'fixed')
-    : answer('No further change.'));
+test('diagnostics coalesce, survive event bursts and remain deduplicated per version', async t => {
+  const server = await provider(() => answer('No further change.'));
   t.after(() => server.close());
   const store = setup(t, server.url);
   const owner = startWork(store, 'sample')!;
@@ -325,22 +323,50 @@ test('a diagnostic survives an event burst and applies only to the active versio
   });
   finishWork(store, initial, 'completed', null, null);
   const submit = (name: string, value: number) => interact(store, source, { name, value, version, id: randomUUID() });
-  assert.equal(submit('_CollapsedHeight', 5).accepted, true);
-  assert.equal(submit('_CollapsedHeight', 5).accepted, false);
+  const diagnostics = [
+    { name: '_ReferenceError', value: 12 },
+    { name: '_HorizontalOverflow', value: 8 },
+    { name: '_InvalidEvent', value: 0 },
+    { name: '_CollapsedHeight', value: 5 },
+  ];
+  for (const { name, value } of diagnostics) {
+    assert.equal(submit(name, value).accepted, true);
+    assert.equal(submit(name, value).accepted, false);
+  }
   for (let i = 0; i < 25; i++) submit('value', i);
+  assert.equal(store.one<{ n: number }>("SELECT count(*) AS n FROM work WHERE kind='feedback' AND status='queued'").n, 1);
   store.run("UPDATE work SET due=0 WHERE kind='feedback'");
   const signal = AbortSignal.timeout(10_000);
   assert.equal((await executeWork(store, startWork(store)!, signal)).state, 'completed');
   const prompt = JSON.parse(server.requests[0].messages.at(-1)!.content!);
-  assert.deepEqual(prompt.diagnostic, { name: '_CollapsedHeight', value: 5 });
+  assert.deepEqual(prompt.diagnostics, diagnostics);
   assert.deepEqual(prompt.declaredEvents, ['value']);
   assert.equal(prompt.interactions.length, 20);
+  assert.match(prompt.checks.join(' '), /library|libraries|built-in/i);
+  assert.match(prompt.checks.join(' '), /width|padding/i);
+  assert.match(prompt.checks.join(' '), /selectedIndex/i);
   assert.match(prompt.checks.join(' '), /min-height/);
   assert.match(prompt.checks.join(' '), /Math\.random/);
-  requestSurface(store, source);
+  assert.equal(submit('_SyntaxError', 3).accepted, true);
+  assert.equal(store.one<{ n: number }>("SELECT count(*) AS n FROM work WHERE kind='feedback' AND status='queued'").n, 0);
+  assert.equal(store.one<{ n: number }>('SELECT count(*) AS n FROM feedback WHERE version=? AND name=?', version, '_SyntaxError').n, 1);
+  submit('value', 26);
+  assert.equal(store.one<{ n: number }>("SELECT count(*) AS n FROM work WHERE kind='feedback' AND status='queued'").n, 1);
+  store.run("UPDATE work SET due=0 WHERE kind='feedback'");
   assert.equal((await executeWork(store, startWork(store)!, signal)).state, 'completed');
-  const reviewed = JSON.parse(server.requests[1].messages.at(-1)!.content!);
-  assert.equal(reviewed.diagnostic, undefined);
+  const repeated = JSON.parse(server.requests[1].messages.at(-1)!.content!);
+  assert.deepEqual(repeated.diagnostics, [...diagnostics, { name: '_SyntaxError', value: 3 }]);
+  requestSurface(store, source);
+  const next = startWork(store)!;
+  const cleanVersion = publish(store, next, {
+    title: 'Clean', html: '<button onclick="rei2.emit(\'value\', 1)">7</button>', events: ['value'],
+  });
+  finishWork(store, next, 'completed', null, null);
+  interact(store, source, { name: 'value', value: 1, version: cleanVersion, id: randomUUID() });
+  store.run("UPDATE work SET due=0 WHERE kind='feedback'");
+  assert.equal((await executeWork(store, startWork(store)!, signal)).state, 'completed');
+  const reviewed = JSON.parse(server.requests[2].messages.at(-1)!.content!);
+  assert.deepEqual(reviewed.diagnostics, []);
   assert.deepEqual(reviewed.checks, []);
 });
 

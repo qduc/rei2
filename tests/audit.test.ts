@@ -8,7 +8,7 @@ import { InputError, PolicyError } from '../src/errors.ts';
 import { spend, reserveAttempt } from '../src/state/ledger.ts';
 import { Store } from '../src/state/db.ts';
 import { audit, reconcile } from '../src/state/audit.ts';
-import { command, startWork } from '../src/state/work.ts';
+import { command, finishWork, startWork } from '../src/state/work.ts';
 
 function setup(t: { after(fn: () => void): void }) {
   const stateDir = mkdtempSync(join(tmpdir(), 'rei2-audit-'));
@@ -50,6 +50,32 @@ test('startWork records attempt policy and grants without local paths or endpoin
   const serialized = JSON.stringify(record);
   for (const secret of [stateDir, '/private/read/root', '/private/keys/id', '/private/keys/known_hosts',
     'private-key-path', '/v1/private-key-path']) assert.equal(serialized.includes(secret), false, secret);
+});
+
+test('audit reports per-attempt due time and start delay, including legacy events', t => {
+  const { store } = setup(t);
+  let now = 1_000;
+  t.mock.method(Date, 'now', () => now);
+  command(store, 'local', { type: 'message', text: 'retry audit task' }, 'audit-retry');
+  now = 2_000;
+  const first = startWork(store)!;
+  assert.equal(first.attempts, 1);
+  now = 3_000;
+  assert.equal(finishWork(store, first, 'failed', 'retry this work', null, true), 'queued');
+  now = 6_100;
+  const second = startWork(store)!;
+  assert.equal(second.attempts, 2);
+  const recorded = audit(store, first.id).attempts!;
+  assert.deepEqual(recorded.map(({ attempt, due, created, startDelayMs }) => ({ attempt, due, created, startDelayMs })), [
+    { attempt: 1, due: 1_000, created: 2_000, startDelayMs: 1_000 },
+    { attempt: 2, due: 5_000, created: 6_100, startDelayMs: 1_100 },
+  ]);
+
+  // Simulate an older attempt_started event written before due was recorded.
+  store.run("UPDATE events SET body=json_remove(body,'$.due') WHERE work=? AND attempt=1", first.id);
+  const attempts = audit(store, first.id).attempts!;
+  assert.deepEqual(attempts[0], { ...recorded[0], due: null, startDelayMs: null });
+  assert.deepEqual(attempts[1], recorded[1]);
 });
 
 test('reconcile lost usage receipt only with stopped mode and exclusive lease, exactly once', t => {

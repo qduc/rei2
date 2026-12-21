@@ -20,7 +20,7 @@ sudo rei2 audit
 | `sudo rei2 status` | Show the mode, trial, active/last/next work, wake reason, allowances, disk use and alerts. Times are UTC milliseconds. |
 | `sudo rei2 work 12` | Read one instruction, attempts, result and terminal reason. |
 | `sudo rei2 audit` | List the first 50 unsettled charges and the 50 most recent blocked or failed items. |
-| `sudo rei2 audit 12` | Inspect the policy at each attempt, action IDs and digests, evidence IDs, charges and reconciliation history. |
+| `sudo rei2 audit 12` | Inspect each attempt’s policy, due time, actual start and delay. Review action receipts, evidence IDs, charges and reconciliations. |
 | `sudo rei2 findings` | List recent candidate claims with caveats and source IDs. |
 | `sudo rei2 evidence` or `sudo rei2 evidence 3` | List recent evidence or read the verified content and provenance for one ID. |
 
@@ -105,6 +105,8 @@ sudo rei2 status
 | `tokens_low`, `spend_low` | Check the trial and UTC day allowance against the worst-case reservation for one request. Never shrink the advertised context or price below the provider contract. |
 | `unsettled_usage` | Match the debit to the provider's independent usage record. Leave it reserved if the outcome is unknown. |
 | `work_failed`, `work_blocked` | Inspect `work` and `audit`. Check the provider, denied capabilities, evidence and action receipts. Use a new message only when repeating the work is safe. |
+
+The work row shows the most recent due and start times. A retry changes them. In `audit WORK_ID`, each attempt retains its own `due`, `created` (actual start) and `startDelayMs`. Older attempts may have a null due time and delay.
 
 Actions have a durable intent before execution. An identical tool call in the same item returns a labelled cached receipt. The next scheduled item can take a new observation. A queued wake never advances the current turn's clock. An uncertain action parks the item for review. Failed provider requests can consume reservations. Retry limits apply across interruptions. Exhausting storage can stop the service, so also monitor systemd restarts, disk free space, failed backup jobs and the time of the last verified off-host copy independently.
 

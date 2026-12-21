@@ -34,13 +34,18 @@ export function audit(store: Store, id?: number) {
         ORDER BY id DESC LIMIT 50`),
     };
   }
-  const work = store.get('SELECT id,kind,status,mission,parent,started,finished,reason FROM work WHERE id=?', id);
+  const work = store.get('SELECT id,kind,status,mission,parent,due,started,finished,reason FROM work WHERE id=?', id);
   if (!work) throw new InputError('Unknown work ID');
   return {
     work,
     attempts: store.all<{ attempt: number; created: number; body: string }>(
       "SELECT attempt,created,body FROM events WHERE work=? AND type='attempt_started' ORDER BY id", id)
-      .map(({ attempt, created, body }) => ({ attempt, created, policy: JSON.parse(body) as unknown })),
+      .map(({ attempt, created, body }) => {
+        // A retry changes the work row's due time. Older attempt records did
+        // not include it, so a historical delay cannot safely be inferred.
+        const { due = null, ...policy } = JSON.parse(body) as { due?: number } & Record<string, unknown>;
+        return { attempt, due, created, startDelayMs: due === null ? null : created - due, policy };
+      }),
     actions: store.all(`SELECT id,name,digest,created,result IS NULL AS uncertain,
       json_extract(result,'$.isError') AS failed FROM actions WHERE work=? ORDER BY id`, id),
     evidence: store.all('SELECT id,kind,digest FROM evidence WHERE work=? ORDER BY id', id),

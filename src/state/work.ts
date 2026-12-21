@@ -156,7 +156,7 @@ export function startWork(store: Store, once?: string): Work | undefined {
     store.run("UPDATE work SET status='running',started=?,attempts=attempts+1,reason=NULL,interruption=NULL WHERE id=?", now, id);
     const work = getWork(store, id)!;
     store.run("INSERT INTO events(work,attempt,type,body,created) VALUES(?,?,'attempt_started',?,?)",
-      work.id, work.attempts, JSON.stringify(attemptRecord(store, work.kind)), now);
+      work.id, work.attempts, JSON.stringify({ ...attemptRecord(store, work.kind), due: work.due }), now);
     return work;
   });
 }

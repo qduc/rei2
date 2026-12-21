@@ -13,7 +13,10 @@ release="$root/$name"
 # systemd uses the system PATH, independent of the setup-node action.
 sudo install -m 0755 "$(command -v node)" /usr/local/bin/node
 sudo "$release/deploy/install.sh"
-! systemctl is-active --quiet rei2.service
+if systemctl is-active --quiet rei2.service; then
+  echo 'Fresh install started the service without operator approval.' >&2
+  exit 1
+fi
 sudo test -f "/opt/rei2/releases/$revision/REVISION"
 sudo test ! -s /etc/rei2/keys/model
 sudo test ! -s /etc/rei2/keys/control
@@ -22,7 +25,8 @@ sudo test -s /etc/rei2/keys/viewer
 sudo -u rei2 test ! -r /etc/rei2/keys/viewer
 sudo -u rei2 test ! -w /opt/rei2/current/dist/cli.js
 sudo -u rei2 test ! -w /etc/rei2/config.json
-sudo rei2 doctor | jq -e '.inferenceTested == false and .execution == "disabled"'
+sudo rei2 doctor | jq -e --arg revision "$revision" \
+  '.revision == $revision and .inferenceTested == false and .execution == "disabled"'
 ready() {
   curl --retry-connrefused --retry 5 --retry-delay 1 --fail --silent --show-error \
     http://127.0.0.1:3021/healthz | jq -e '.ok'

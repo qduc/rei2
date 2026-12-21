@@ -38,7 +38,7 @@ cd /opt/rei2/current
 as_runner test -w "$runtime"
 dropin="$home/.config/systemd/user/docker.service.d"
 as_runner mkdir -p "$dropin"
-printf '[Service]\nEnvironment=HOME=%s XDG_RUNTIME_DIR=%s DBUS_SESSION_BUS_ADDRESS=unix:path=%s/bus\n' \
+printf '[Service]\nEnvironment=HOME=%s XDG_RUNTIME_DIR=%s DBUS_SESSION_BUS_ADDRESS=unix:path=%s/bus\nUnsetEnvironment=XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME DOCKER_CONFIG DOCKER_HOST DOCKER_CONTEXT\n' \
   "$home" "$runtime" "$runtime" | as_runner tee "$dropin/identity.conf" >/dev/null
 if ! as_runner dockerd-rootless-setuptool.sh install; then
   sudo journalctl --no-pager -n 60 "_UID=$uid"

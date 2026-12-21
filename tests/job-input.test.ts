@@ -120,6 +120,6 @@ test('missing evidence fails the experiment action without recording evidence or
   assert.equal(store.one<{ n: number }>("SELECT count(*) AS n FROM evidence WHERE kind='experiment'").n, 0);
   const action = store.one<{ result: string | null }>("SELECT result FROM actions WHERE work=? AND name='experiment'", work.id);
   assert.ok(action?.result);
-  assert.match(action.result, /Evidence absent or damaged/);
+  assert.match(action.result, /Unknown evidence ID 999999/);
   assert.equal(store.get('SELECT id FROM actions WHERE work=? AND result IS NULL', work.id), undefined);
 });

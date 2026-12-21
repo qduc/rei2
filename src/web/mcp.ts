@@ -7,7 +7,7 @@ import { evidence, findings, listEvidence } from '../state/evidence.ts';
 import { command, getWork, instruction, requestId, status } from '../state/work.ts';
 
 const id = z.int().positive();
-const cursor = id.optional();
+const cursor = id.describe('Omit on the first request. For older entries use the last ID returned by the previous page.').optional();
 const byOffset = z.strictObject({ id, offset: z.int().nonnegative().optional() });
 const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 const changes = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false };
@@ -51,16 +51,17 @@ export function mcp(store: Store) {
       };
     }));
     server.registerTool('findings', {
-      description: 'List candidate findings with limitations and evidence IDs, newest first. Pass the last ID as before.',
+      description: 'List candidate claims and limitations, newest first. Start with {}. Each finding’s sources array contains the IDs to read with evidence.',
       inputSchema: z.strictObject({ before: cursor }), annotations: readOnly,
     }, ({ before }) => respond(() => findings(store, before, 5)));
     server.registerTool('search_evidence', {
-      description: 'Find stored sources, observations and notes by text. Pass the last ID as before.',
+      description: 'Find stored sources, observations and notes by text. Omit before for the newest results. Use a returned ID to read evidence.',
       inputSchema: z.strictObject({ query: z.string().max(200).optional(), before: cursor }), annotations: readOnly,
     }, ({ query, before }) => respond(() => listEvidence(store, query, before, 10)));
     server.registerTool('evidence', {
-      description: 'Read an evidence record with provenance and SHA-256 digest. Follow nextOffset until null.',
-      inputSchema: byOffset, annotations: readOnly,
+      description: 'Read a source with provenance and SHA-256 digest. Wait for findings, work or search_evidence to return its ID. Never guess an ID. Follow nextOffset until null.',
+      inputSchema: byOffset.extend({ id: id.describe('One known evidence ID, for example a number in a finding’s sources array.') }),
+      annotations: readOnly,
     }, ({ id, offset = 0 }) => respond(() => {
       const row = evidence(store, id);
       return { ...row, ...page(row.content, offset, 24_000, 'evidence') };

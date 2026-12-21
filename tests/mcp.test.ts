@@ -165,6 +165,55 @@ test('MCP readers search evidence and page long UTF-8 observations without charg
   assert.equal(f.store.get('SELECT id FROM charges'), undefined);
 });
 
+test('MCP distinguishes an unknown ID from a damaged source when following a citation', async (t) => {
+  const f = setup();
+  t.after(() => f.cleanup());
+
+  const work = f.store.transaction(() => {
+    const id = enqueue(f.store, 'once', 'Evidence integrity fixture', Date.now());
+    f.store.run("UPDATE work SET status='completed',output=?,finished=? WHERE id=?", 'fixture complete', Date.now(), id);
+    return id;
+  });
+  const fileId = saveEvidence(f.store, work, {
+    kind: 'file', title: 'Fixture source file', content: 'file observation', source: { path: 'fixture.txt' },
+  });
+  const experimentText = 'experiment observation: simulated result 42';
+  const experimentId = saveEvidence(f.store, work, {
+    kind: 'experiment', title: 'Fixture experiment', content: experimentText, source: { note: 'simulated run' },
+  });
+  f.store.run('INSERT INTO findings(work,claim,caveats,sources,created) VALUES(?,?,?,?,?)',
+    work, 'Fixture claim', 'Synthetic data', JSON.stringify([fileId, experimentId]), Date.now());
+
+  const reader = await f.makeClient(['read']);
+  try {
+    const guessed = await reader.client.callTool({ name: 'evidence', arguments: { id: experimentId + 1000 } });
+    assert.equal(guessed.isError, true);
+    const guessedText = guessed.content[0]?.type === 'text' ? guessed.content[0].text ?? '' : '';
+    assert.match(guessedText, /Unknown evidence ID/);
+    assert.match(guessedText, /sources/);
+
+    const listed = textJson(await reader.client.callTool({ name: 'findings', arguments: {} })) as Array<{ sources: number[] }>;
+    const citedId = listed[0]?.sources.at(-1);
+    assert.equal(citedId, experimentId);
+    const valid = textJson(await reader.client.callTool({ name: 'evidence', arguments: { id: citedId } })) as {
+      content: string; digest: string;
+    };
+    assert.equal(valid.content, experimentText);
+    assert.equal(valid.digest, digest(experimentText));
+
+    const corruptedText = 'tampered simulated observation contents';
+    f.store.run('UPDATE evidence SET content=? WHERE id=?', corruptedText, citedId);
+    const damaged = await reader.client.callTool({ name: 'evidence', arguments: { id: citedId } });
+    assert.equal(damaged.isError, true);
+    const damagedText = damaged.content[0]?.type === 'text' ? damaged.content[0].text ?? '' : '';
+    assert.match(damagedText, /digest mismatch/);
+    assert.equal(damagedText.includes(corruptedText), false);
+  } finally {
+    await reader.client.close();
+  }
+  assert.equal(f.store.get('SELECT id FROM charges'), undefined);
+});
+
 test('MCP work reads completed output in UTF-8 pages using returned string offsets', async (t) => {
   const f = setup();
   t.after(() => f.cleanup());

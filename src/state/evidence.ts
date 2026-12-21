@@ -27,7 +27,8 @@ export function saveEvidence(store: Store, work: number, artifact: Artifact) {
 
 export function evidence(store: Store, id: number) {
   const row = store.get<EvidenceRow>('SELECT * FROM evidence WHERE id=?', id);
-  if (!row || digest(row.content) !== row.digest) throw new InputError('Evidence absent or damaged');
+  if (!row) throw new InputError('Unknown evidence ID ' + id + '. Use an ID from an evidence list or a finding’s sources.');
+  if (digest(row.content) !== row.digest) throw new InputError('Evidence digest mismatch for ID ' + id);
   return { ...row, source: JSON.parse(row.source) as Record<string, unknown> };
 }
 

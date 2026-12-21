@@ -175,3 +175,38 @@ test('revision is atomic, rejects unchanged pages and preserves a concurrent loc
   assert.equal(versions(store, 1).length, 2);
   assert.equal(page(store, 1), undefined);
 });
+
+test('a diagnostic survives an event burst and applies only to the active version', async t => {
+  const server = await provider((_body, i) => i === 0
+    ? call('publish_surface', { title: 'Fixed', html: '<p>7</p>', events: [] }, 'fixed')
+    : answer('No further change.'));
+  t.after(() => server.close());
+  const store = setup(t, server.url);
+  const owner = startWork(store, 'sample')!;
+  const source = saveEvidence(store, owner.id, { title: 'sample', content: 'count=7', kind: 'file', source: {} });
+  finishWork(store, owner, 'completed', null, null);
+  requestSurface(store, source);
+  const initial = startWork(store)!;
+  const version = publish(store, initial, {
+    title: 'Report', html: '<button onclick="rei2.emit(\'value\', Math.random())">7</button>', events: ['value'],
+  });
+  finishWork(store, initial, 'completed', null, null);
+  const submit = (name: string, value: number) => interact(store, source, { name, value, version, id: randomUUID() });
+  assert.equal(submit('_CollapsedHeight', 5).accepted, true);
+  assert.equal(submit('_CollapsedHeight', 5).accepted, false);
+  for (let i = 0; i < 25; i++) submit('value', i);
+  store.run("UPDATE work SET due=0 WHERE kind='feedback'");
+  const signal = AbortSignal.timeout(10_000);
+  assert.equal((await executeWork(store, startWork(store)!, signal)).state, 'completed');
+  const prompt = JSON.parse(server.requests[0].messages.at(-1)!.content!);
+  assert.deepEqual(prompt.diagnostic, { name: '_CollapsedHeight', value: 5 });
+  assert.deepEqual(prompt.declaredEvents, ['value']);
+  assert.equal(prompt.interactions.length, 20);
+  assert.match(prompt.checks.join(' '), /min-height/);
+  assert.match(prompt.checks.join(' '), /Math\.random/);
+  requestSurface(store, source);
+  assert.equal((await executeWork(store, startWork(store)!, signal)).state, 'completed');
+  const reviewed = JSON.parse(server.requests[1].messages.at(-1)!.content!);
+  assert.equal(reviewed.diagnostic, undefined);
+  assert.deepEqual(reviewed.checks, []);
+});

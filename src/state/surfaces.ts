@@ -108,6 +108,14 @@ export function recentFeedback(store: Store, surface: number) {
     .map(row => ({ ...row, value: JSON.parse(row.value) as number | boolean })).reverse();
 }
 
+// A page can receive many interactions before its feedback turn is due.
+// Keep its one diagnostic retrievable independently of the recent event list.
+export function browserIssue(store: Store, version: number) {
+  const row = store.get<{ name: string; value: string }>(
+    "SELECT name,value FROM feedback WHERE version=? AND substr(name,1,1)='_' LIMIT 1", version);
+  return row && { name: row.name, value: JSON.parse(row.value) as number };
+}
+
 export function interact(store: Store, surface: number, raw: unknown) {
   const input = event.parse(raw);
   return store.transaction(() => {
@@ -121,9 +129,7 @@ export function interact(store: Store, surface: number, raw: unknown) {
       if (!Number.isInteger(input.value) || Number(input.value) < 0 || Number(input.value) > 100000) {
         throw new InputError('Invalid diagnostic');
       }
-      if (store.get("SELECT event FROM feedback WHERE version=? AND substr(name,1,1)='_'", input.version)) {
-        return { accepted: false };
-      }
+      if (browserIssue(store, input.version)) return { accepted: false };
     }
     if (store.get('SELECT event FROM feedback WHERE event=?', input.id)) return { accepted: false };
     store.ensureCapacity();

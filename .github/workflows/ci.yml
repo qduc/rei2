@@ -34,6 +34,8 @@ jobs:
         run: |
           npm run package
           bash scripts/test-install.sh
+      - name: Exercise the release runner under a dedicated rootless engine
+        run: bash scripts/test-rootless.sh
       - name: Compare a public source with its known content digest
         if: github.event_name == 'push' && github.repository == 'qduc/rei2' && github.event.repository.private == false
         run: npm run test:fetch

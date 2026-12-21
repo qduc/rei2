@@ -164,3 +164,55 @@ test('MCP readers search evidence and page long UTF-8 observations without charg
   }
   assert.equal(f.store.get('SELECT id FROM charges'), undefined);
 });
+
+test('MCP work reads completed output in UTF-8 pages using returned string offsets', async (t) => {
+  const f = setup();
+  t.after(() => f.cleanup());
+
+  const pendingId = f.store.transaction(() => enqueue(f.store, 'once', 'Pending output fixture', Date.now()));
+  const output = 'a'.repeat(32_767) + '😀' + 'b'.repeat(32_765) + '😀' + 'c'.repeat(32_770);
+  const completedId = f.store.transaction(() => {
+    const id = enqueue(f.store, 'once', 'Completed output fixture', Date.now());
+    f.store.run("UPDATE work SET status='completed',output=?,finished=? WHERE id=?", output, Date.now(), id);
+    return id;
+  });
+
+  const reader = await f.makeClient(['read']);
+  try {
+    const pending = textJson(await reader.client.callTool({ name: 'work', arguments: { id: pendingId } })) as {
+      output: string | null; nextOffset: number | null; truncated: boolean;
+    };
+    assert.equal(pending.output, null);
+    assert.equal(pending.nextOffset, null);
+    assert.equal(pending.truncated, false);
+
+    let offset = 0;
+    let reconstructed = '';
+    let pages = 0;
+    while (true) {
+      const page = textJson(await reader.client.callTool({
+        name: 'work', arguments: offset === 0 ? { id: completedId } : { id: completedId, offset },
+      })) as { output: string | null; nextOffset: number | null; truncated: boolean };
+      assert.equal(typeof page.output, 'string');
+      assert.ok(Buffer.byteLength(page.output!, 'utf8') <= 32_768);
+      reconstructed += page.output;
+      pages++;
+      assert.equal(page.truncated, page.nextOffset !== null);
+      if (page.nextOffset === null) break;
+      assert.ok(page.nextOffset > offset);
+      offset = page.nextOffset;
+    }
+    assert.ok(pages > 2);
+    assert.equal(reconstructed, output);
+    assert.equal(Buffer.byteLength(output, 'utf8'), 98_310);
+
+    const split = await reader.client.callTool({ name: 'work', arguments: { id: completedId, offset: 32_768 } });
+    assert.equal(split.isError, true);
+    const outOfRange = await reader.client.callTool({ name: 'work', arguments: { id: completedId, offset: output.length + 1 } });
+    assert.equal(outOfRange.isError, true);
+    const negative = await reader.client.callTool({ name: 'work', arguments: { id: completedId, offset: -1 } });
+    assert.equal(negative.isError, true);
+  } finally {
+    await reader.client.close();
+  }
+});

@@ -8,8 +8,17 @@ import { command, getWork, instruction, requestId, status } from '../state/work.
 
 const id = z.int().positive();
 const cursor = id.optional();
+const byOffset = z.strictObject({ id, offset: z.int().nonnegative().optional() });
 const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 const changes = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false };
+
+function page(text: string, offset: number, maxBytes: number, field: string) {
+  if (offset > text.length) throw new InputError('Offset exceeds ' + field + ' length');
+  if (/[\uDC00-\uDFFF]/.test(text[offset] ?? '')) throw new InputError('Use nextOffset from the previous page');
+  const content = utf8Prefix(text.slice(offset), maxBytes);
+  const next = offset + content.length;
+  return { content, nextOffset: next < text.length ? next : null };
+}
 
 function respond(operation: () => unknown) {
   try {
@@ -29,14 +38,14 @@ export function mcp(store: Store) {
       inputSchema: z.strictObject({}), annotations: readOnly,
     }, () => respond(() => status(store)));
     server.registerTool('work', {
-      description: 'Check work by receipt ID, including its result, evidence IDs and follow-ups.',
-      inputSchema: z.strictObject({ id }), annotations: readOnly,
-    }, ({ id }) => respond(() => {
+      description: 'Check work by receipt ID, including its result, evidence IDs and follow-ups. Follow nextOffset until null for long output.',
+      inputSchema: byOffset, annotations: readOnly,
+    }, ({ id, offset = 0 }) => respond(() => {
       const row = getWork(store, id);
       if (!row) throw new InputError('Unknown work ID');
+      const { content, nextOffset } = page(row.output ?? '', offset, 32_768, 'output');
       return {
-        ...row, output: row.output === null ? null : utf8Prefix(row.output, 32_768),
-        truncated: row.output !== null && Buffer.byteLength(row.output) > 32_768,
+        ...row, output: row.output === null ? null : content, nextOffset, truncated: nextOffset !== null,
         evidence: store.all('SELECT id FROM evidence WHERE work=? ORDER BY id', id),
         followUps: store.all('SELECT id,kind,due,status FROM work WHERE parent=? ORDER BY id', id),
       };
@@ -51,14 +60,10 @@ export function mcp(store: Store) {
     }, ({ query, before }) => respond(() => listEvidence(store, query, before, 10)));
     server.registerTool('evidence', {
       description: 'Read an evidence record with provenance and SHA-256 digest. Follow nextOffset until null.',
-      inputSchema: z.strictObject({ id, offset: z.int().nonnegative().optional() }), annotations: readOnly,
+      inputSchema: byOffset, annotations: readOnly,
     }, ({ id, offset = 0 }) => respond(() => {
       const row = evidence(store, id);
-      if (offset > row.content.length) throw new InputError('Offset exceeds evidence length');
-      if (/[\uDC00-\uDFFF]/.test(row.content[offset] ?? '')) throw new InputError('Use nextOffset from the previous page');
-      const content = utf8Prefix(row.content.slice(offset), 24_000);
-      const next = offset + content.length;
-      return { ...row, content, nextOffset: next < row.content.length ? next : null };
+      return { ...row, ...page(row.content, offset, 24_000, 'evidence') };
     }));
 
     if (authInfo.scopes.includes('control')) {

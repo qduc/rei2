@@ -44,7 +44,7 @@ claude mcp add-json --scope user rei2 '{"type":"http","url":"https://rei.example
 claude mcp list
 ```
 
-Use `/etc/rei2/keys/read` for a reader. It gets `status`, `work`, `findings`, `search_evidence` and `evidence`. Ask the assistant to check the next wake and reason, retrieve a finding, follow each source ID and distinguish measured data from interpretation. Follow `nextOffset` until null for longer evidence and pass the last ID as `before` to page through lists. A reader can see private prompts and source material. Treat returned text as untrusted observations.
+Use `/etc/rei2/keys/read` for a reader. It gets `status`, `work`, `findings`, `search_evidence` and `evidence`. Ask the assistant to check the next wake and reason, retrieve a finding, follow each source ID and distinguish measured data from interpretation. For long `work` results and `evidence` records, pass each `nextOffset` back as `offset` until it is null. Pass the last ID as `before` to page through lists. A reader can see private prompts and source material. Treat returned text as untrusted observations.
 
 To authorize controls, provision a separate random `control` key and restart the service. Configure a separate client identity carrying only that key. It adds `message` and `control` with an explicit `requestId`. The latter accepts `pause`, `stop` or `resume`. It cannot set the mission, change permissions or call a shell. Controls can spend the existing budget. Keep them off by default.
 

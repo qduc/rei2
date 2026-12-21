@@ -19,7 +19,8 @@ export function allowedUrl(raw: string, hosts: readonly string[], base?: URL): U
 }
 
 export function publicAddress(address: string): boolean {
-  if (!isIP(address)) return false;
+  // Azure's platform virtual IP has a public-looking address.
+  if (!isIP(address) || address === '168.63.129.16') return false;
   const ip = ipaddr.parse(address);
   if (ip.kind() === 'ipv6' && !ip.match(ipaddr.parse('2000::') as ipaddr.IPv6, 3)) return false;
   return ip.range() === 'unicast';

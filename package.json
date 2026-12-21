@@ -15,6 +15,8 @@
     "rei2": "node dist/cli.js",
     "package": "bash scripts/package.sh",
     "test:ssh": "node --test --test-timeout=90000 tests/ssh.integration.ts",
+    "test:fetch": "node --test --test-timeout=30000 tests/fetch.integration.ts",
+    "test:rehearsal": "node --test --test-timeout=120000 tests/rehearsal.integration.ts",
     "test:docker": "node --test --test-timeout=120000 tests/docker.integration.ts",
     "test:browser": "node --test --test-timeout=45000 tests/browser.integration.ts"
   },

@@ -4,6 +4,8 @@ import { InputError } from '../errors.ts';
 import { evidence, listEvidence } from '../state/evidence.ts';
 import { enqueue } from '../state/work.ts';
 import { readText } from './read.ts';
+import { fetchTool } from './fetch.ts';
+import { experimentTool } from './jobs.ts';
 import { tool, type Context } from './registry.ts';
 
 const id = z.int().positive();
@@ -23,6 +25,8 @@ export function researchTools(ctx: Context): Tool[] {
       }));
   }
   if (work.kind === 'once') return tools;
+  if (store.config.fetchHosts.length) tools.push(fetchTool(ctx, store.config.fetchHosts));
+  if (store.config.execution) tools.push(experimentTool(ctx, store.config.execution));
 
   tools.push(
     tool(ctx, 'save_note', 'Preserve a note, method or question for future work.',

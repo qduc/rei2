@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { configSchema } from '../src/config.ts';
+import { executeWork } from '../src/worker.ts';
+import { Store } from '../src/state/db.ts';
+import { command, startWork } from '../src/state/work.ts';
+import { answer, call, provider } from './helpers/provider.ts';
+
+function fixture(t: { after(fn: () => void): void }, providerUrl: string) {
+  const base = mkdtempSync(join(tmpdir(), 'rei2-research-'));
+  const stateDir = join(base, 'state');
+  const readRoot = join(base, 'input');
+  mkdirSync(readRoot, { mode: 0o700 });
+  writeFileSync(join(readRoot, 'rows.csv'), 'name,value\nexample,7\n');
+  const config = configSchema.parse({
+    stateDir, readRoot, trialEndsAt: '2099-01-01T00:00:00.000Z',
+    model: { url: providerUrl, name: 'fixture', contextTokens: 8192, maxOutputTokens: 512,
+      pricing: { kind: 'local' } },
+    limits: { minWakeSeconds: 1, turnMs: 30_000, requestMs: 5_000 },
+  });
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  return config;
+}
+
+test('research work records evidence, finding, wake, and history across reopen', async t => {
+  let wakeAskedAt = 0;
+  const fixtureServer = await provider((_body, index) => {
+    switch (index) {
+      case 0: return call('read_file', { path: 'rows.csv' }, 'read-1');
+      case 1: return call('save_note', { title: 'Study', text: 'example' }, 'note-1');
+      case 2: return call('record_finding', {
+        claim: 'The sample row has value 7', caveats: 'Only one row was checked', sources: [1],
+      }, 'finding-1');
+      case 3:
+        wakeAskedAt = Date.now();
+        return call('schedule_wake', { seconds: 120, reason: 'a next question' }, 'wake-1');
+      default: return answer('Recorded the observation and next question.');
+    }
+  });
+  t.after(() => fixtureServer.close());
+  const config = fixture(t, fixtureServer.url);
+  const store = new Store(config);
+  store.acquireWorker();
+  command(store, 'local', { type: 'mission', text: 'Inspect rows.csv and preserve a sourced observation.' }, 'mission-1');
+  const work = startWork(store);
+  assert.ok(work);
+  const result = await executeWork(store, work, new AbortController().signal);
+  assert.equal(result.state, 'completed');
+  assert.equal(store.one<{ n: number }>('SELECT count(*) AS n FROM evidence').n, 2);
+  assert.deepEqual(store.all<{ kind: string; title: string }>('SELECT kind,title FROM evidence ORDER BY id').map(row => ({ ...row })), [
+    { kind: 'file', title: 'rows.csv' }, { kind: 'note', title: 'Study' },
+  ]);
+  assert.equal(store.one<{ claim: string }>('SELECT claim FROM findings').claim, 'The sample row has value 7');
+  const wake = store.one<{ due: number; prompt: string; status: string }>(
+    "SELECT due,prompt,status FROM work WHERE parent=? AND kind='wake'", work.id);
+  assert.equal(wake.prompt, 'a next question');
+  assert.equal(wake.status, 'queued');
+  assert.ok(wake.due >= wakeAskedAt + 120_000);
+  assert.equal(startWork(store), undefined);
+  store.close();
+
+  const reopened = new Store(config);
+  reopened.acquireWorker();
+  t.after(() => reopened.close());
+  assert.equal(reopened.one<{ n: number }>('SELECT count(*) AS n FROM evidence').n, 2);
+  assert.equal(reopened.one<{ n: number }>('SELECT count(*) AS n FROM findings').n, 1);
+  assert.ok(reopened.one<{ n: number }>("SELECT count(*) AS n FROM events WHERE work=? AND type='item'", work.id).n > 0);
+  assert.equal(startWork(reopened), undefined);
+});
+
+test('identical calls are cached within work and a note alone cannot support a finding', async t => {
+  const fixtureServer = await provider((_body, index) => {
+    if (index === 0 || index === 1) return call('save_note', { title: 'Repeated', text: 'same content' }, `note-${index}`);
+    if (index === 2) return call('record_finding', {
+      claim: 'A claim based only on a note', caveats: 'No primary source', sources: [1],
+    }, 'finding-note-only');
+    return answer('The note was retained; the unsupported finding was rejected.');
+  });
+  t.after(() => fixtureServer.close());
+  const config = fixture(t, fixtureServer.url);
+  const store = new Store(config);
+  store.acquireWorker();
+  command(store, 'local', { type: 'mission', text: 'Preserve a note and test finding support.' }, 'mission-cache');
+  const work = startWork(store);
+  assert.ok(work);
+  assert.equal((await executeWork(store, work, new AbortController().signal)).state, 'completed');
+  assert.equal(store.one<{ n: number }>('SELECT count(*) AS n FROM evidence').n, 1);
+  assert.equal(store.one<{ n: number }>('SELECT count(*) AS n FROM findings').n, 0);
+  assert.equal(store.one<{ n: number }>("SELECT count(*) AS n FROM actions WHERE work=? AND name='save_note'", work.id).n, 1);
+  const refused = store.one<{ result: string }>("SELECT result FROM actions WHERE work=? AND name='record_finding'", work.id);
+  assert.match(refused.result, /requires primary evidence/i);
+  store.close();
+});

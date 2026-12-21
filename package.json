@@ -3,14 +3,17 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=24.15.0 <25" },
+  "engines": {
+    "node": ">=24.15.0 <25"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-timeout=30000 tests/*.test.ts",
     "check": "npm run typecheck && npm run build && npm test",
     "start": "node dist/cli.js serve",
-    "rei2": "node dist/cli.js"
+    "rei2": "node dist/cli.js",
+    "test:docker": "node --test --test-timeout=120000 tests/docker.integration.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.6.0",

@@ -50,11 +50,23 @@ const limits = z.strictObject({
   maxAttempts: small(5).default(3),
 }).prefault({});
 
+const keyPath = absolute.refine(path => /^\/[a-zA-Z0-9_./-]+$/.test(path));
+export const executionSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('docker'), socket: absolute }),
+  z.strictObject({
+    kind: z.literal('ssh'), host: z.hostname(), user: z.string().regex(/^[a-z_][a-z0-9_-]{0,30}$/),
+    port: small(65535).default(22), identity: keyPath, knownHosts: keyPath,
+  }),
+]);
+export type Execution = z.infer<typeof executionSchema>;
+
 export const configSchema = z.strictObject({
   stateDir: absolute,
   model,
   limits,
   readRoot: absolute.optional(),
+  execution: executionSchema.optional(),
+  fetchHosts: z.array(z.hostname().max(253).toLowerCase()).max(50).default([]),
   trialEndsAt: z.iso.datetime().optional(),
 });
 

@@ -46,7 +46,7 @@ export function canvasTurn(ctx: Context) {
     active ? 'Use revise_surface for targeted changes. Copy each before string exactly from currentPage, including whitespace.' :
       'Use publish_surface. Write the actual self-contained responsive HTML, CSS and JavaScript in html. Never pass raw input through.',
     'Choose the presentation. Include a working interactive control. No external network, forms, storage or navigation.',
-    'For a meaningful interaction, call window.rei2.emit(name, value). Declare each name in events.',
+    'Call window.rei2.emit(name, value) directly from a click, input, change, pointerup or keydown handler. Declare each name in events.',
     'Values must be numbers or booleans. Example: a click on a bar can emit its numeric index. Avoid collecting personal information.',
     'An event beginning with _ is a browser diagnostic. Script errors give a line number. _InvalidEvent means an invalid payload.',
     '_CollapsedHeight counts elements with positive percentage heights that rendered at zero height.',

@@ -56,7 +56,9 @@ test('only the viewer can reach private work and only declared observations cros
           blocked.push('network');
           document.querySelector('#result').textContent=blocked.join(',');
         });
-        document.querySelector('#act').onclick = () => window.rei2.emit('change', 7);
+        window.rei2.emit('change', 99);
+        document.querySelector('#act').onclick = e => window.rei2.emit('change', e.isTrusted ? 7 : 98);
+        document.querySelector('#act').click();
       </script>`,
   });
   finishWork(store, design, 'completed', null, 'ready');
@@ -87,6 +89,7 @@ test('only the viewer can reach private work and only declared observations cros
   const html = await page.content();
   assert.ok(!html.includes(marker) && !html.includes(key));
   assert.ok(!network.includes(origin + '/should-not-arrive'));
+  assert.deepEqual(recentFeedback(store, source), []);
   const sent = page.waitForResponse(response => response.url().endsWith('/events'));
   await frame.locator('#act').click();
   assert.equal((await sent).status(), 200);
@@ -111,13 +114,14 @@ test('only the viewer can reach private work and only declared observations cros
   const broken = startWork(store)!;
   publish(store, broken, {
     title: 'Broken example',
-    html: `<script>window.rei2.emit('sent',1); throw new TypeError('sensitive marker')</script>`,
+    html: `<button onclick="window.rei2.emit('sent',1); throw new TypeError('sensitive marker')">Send</button>`,
     events: ['sent'],
   });
   finishWork(store, broken, 'completed', null, 'ready');
   const deliveries = ['sent', '_TypeError'].map(name => page.waitForResponse(response =>
     response.url().endsWith('/events') && response.request().postDataJSON()?.name === name));
   await page.goto(origin + '/s/' + source);
+  await frame.getByRole('button', { name: 'Send' }).press('Enter');
   assert.deepEqual((await Promise.all(deliveries)).map(r => r.status()), [200, 200]);
   const observation = recentFeedback(store, source).find(item => item.name === '_TypeError')!;
   assert.equal(observation.name, '_TypeError');

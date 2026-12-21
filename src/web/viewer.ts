@@ -21,7 +21,16 @@ export function frame(origin: string) {
     const send = port.postMessage.bind(port);
     document.open();
     const names = new Set(event.data.names);
+    // A timer or page load alone is not a visitor interaction. This is a
+    // noise filter, never proof of the visitor's intent or authority.
+    const now = performance.now.bind(performance);
+    let until = -1;
+    for (const type of ['click','input','change','keydown','pointerup']) {
+      addEventListener(type, e => { if (e.isTrusted) until = now() + 1000; }, true);
+    }
     const emit = (name, value) => {
+      if (now() > until) return;
+      until = -1;
       if (names.has(name) && (typeof value === 'boolean' ||
           (Number.isFinite(value) && Math.abs(value) <= 1e12))) send({ name, value });
       else send({name:'_InvalidEvent', value:0});

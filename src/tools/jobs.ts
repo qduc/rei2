@@ -4,16 +4,21 @@ import { z } from 'zod';
 import { readBytes } from '../bytes.ts';
 import type { Execution } from '../config.ts';
 import { InputError, PolicyError } from '../errors.ts';
+import { evidence } from '../state/evidence.ts';
 import { type Context, tool } from './registry.ts';
 
 // python:3.13-alpine. The runner never pulls an image and accepts no overrides.
 export const image = 'python@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e';
 const timeoutSeconds = 60;
 const maxBytes = 64 * 1024;
-export const scriptSchema = z.string().min(1).max(16_384).refine(text => !text.includes('\0'));
+export const scriptSchema = z.string().min(1).max(16_384).refine(text => !text.includes('\0') && text.isWellFormed());
+const observation = z.string().max(256_000).refine(text => text.isWellFormed() && Buffer.byteLength(text) <= 256_000);
+export const jobSchema = z.strictObject({ script: scriptSchema, input: observation.optional() });
+// Includes the worst-case six JSON bytes per escaped control character.
+export const maxJobBytes = 1_700_000;
 
 const supervisor = `
-import os, subprocess, sys
+import fcntl, json, os, subprocess, sys
 def value(name):
     with open('/sys/fs/cgroup/' + name) as f:
         return f.read().strip()
@@ -32,9 +37,26 @@ except (ValueError, OSError):
     ok = False
 if not ok:
     sys.exit(125)
+# Input bytes arrive through stdin. No host paths, mounts or model-selected
+# names are involved. The kernel seals the memory file before the shell starts.
 try:
-    rc = subprocess.run(['/bin/sh', '-s'], env={'HOME':'/tmp','PATH':'/usr/local/bin:/usr/bin:/bin'},
-                        timeout=${timeoutSeconds}).returncode
+    job = json.load(sys.stdin.buffer)
+    env = {'HOME':'/tmp','PATH':'/usr/local/bin:/usr/bin:/bin'}
+    fds = ()
+    if 'input' in job:
+        data = job['input'].encode('utf-8')
+        fd = os.memfd_create('rei2-input', os.MFD_ALLOW_SEALING)
+        if len(data) > 256000 or os.write(fd, data) != len(data):
+            sys.exit(125)
+        seals = fcntl.F_SEAL_WRITE | fcntl.F_SEAL_GROW | fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_SEAL
+        fcntl.fcntl(fd, fcntl.F_ADD_SEALS, seals)
+        os.lseek(fd, 0, os.SEEK_SET)
+        fds = (fd,)
+        env['REI_INPUT'] = '/proc/self/fd/' + str(fd)
+    rc = subprocess.run(['/bin/sh', '-s'], input=job['script'].encode('utf-8'),
+                        pass_fds=fds, env=env, timeout=${timeoutSeconds}).returncode
+except (AttributeError, KeyError, ValueError, OSError):
+    sys.exit(125)
 except subprocess.TimeoutExpired:
     sys.exit(124)
 sys.exit(rc if 0 <= rc < 124 else 123)
@@ -96,12 +118,13 @@ async function processIO(file: string, args: string[], input: string, signal: Ab
   }
 }
 
-export async function localJob(socket: string, script: string, signal: AbortSignal): Promise<Report> {
+export async function localJob(socket: string, script: string, signal: AbortSignal, input?: string): Promise<Report> {
+  const job = jobSchema.parse({ script, input });
   const name = 'rei2-job-' + randomUUID();
   const timeout = AbortSignal.timeout((timeoutSeconds + 15) * 1000);
   let result: Report;
   try {
-    result = await processIO('docker', dockerArgs(socket, name), script,
+    result = await processIO('docker', dockerArgs(socket, name), JSON.stringify(job),
       AbortSignal.any([signal, timeout]), maxBytes);
   } catch (error) {
     // A killed CLI may have left a running container. The in-container clock
@@ -116,13 +139,14 @@ export async function localJob(socket: string, script: string, signal: AbortSign
   return result;
 }
 
-export async function runJob(target: Execution, raw: string, signal: AbortSignal): Promise<Report> {
-  const script = scriptSchema.parse(raw);
-  if (target.kind === 'docker') return localJob(target.socket, script, signal);
+export async function runJob(target: Execution, raw: string, signal: AbortSignal, input?: string): Promise<Report> {
+  if (input !== undefined && !target.allowEvidence) throw new PolicyError('Experiment evidence input is disabled');
+  const job = jobSchema.parse({ script: raw, input });
+  if (target.kind === 'docker') return localJob(target.socket, job.script, signal, job.input);
   // The remote key must have a forced command pointing to our fixed runner.
   // Never interpolate model-controlled data into an SSH command.
   try {
-    const remote = await processIO('ssh', sshArgs(target), JSON.stringify({ script }),
+    const remote = await processIO('ssh', sshArgs(target), JSON.stringify(job),
       AbortSignal.any([signal, AbortSignal.timeout(100_000)]), maxBytes * 12 + 1024);
     if (remote.exitCode !== 0) throw new Error('Remote job failed');
     return report.parse(JSON.parse(remote.stdout));
@@ -130,13 +154,21 @@ export async function runJob(target: Execution, raw: string, signal: AbortSignal
 }
 
 export function experimentTool(ctx: Context, target: Execution) {
-  return tool(ctx, 'experiment', 'Run a shell script with Python 3 in an empty, disposable offline sandbox. 60 s, 192 MiB. Print results to stdout.',
-    z.strictObject({ script: scriptSchema }), async ({ script }, signal) => {
-      const result = await runJob(target, script, signal);
+  const description = 'Run shell with Python 3 in a disposable offline sandbox. 60 s, 192 MiB. Print results to stdout.';
+  const script = z.strictObject({ script: scriptSchema });
+  const schema = target.allowEvidence ? script.extend({ evidenceId: z.int().positive().optional() }) : script;
+  return tool(ctx, 'experiment', description + (target.allowEvidence ?
+    ' Supply evidenceId to open that exact observation as the read-only file "$REI_INPUT" (up to 256000 bytes).' : ''),
+    schema, async (args, signal) => {
+      const { script } = args;
+      const item = 'evidenceId' in args && typeof args.evidenceId === 'number' ? evidence(ctx.store, args.evidenceId) : undefined;
+      if (item && !observation.safeParse(item.content).success) throw new InputError('Experiment input exceeds 256000 bytes');
+      const result = await runJob(target, script, signal, item?.content);
       const content = JSON.stringify(result);
       return { output: content, evidence: {
         kind: 'experiment', title: 'Experiment (exit ' + result.exitCode + ')',
-        content, source: { script, image, target: target.kind, timeoutSeconds },
+        content, source: { script, image, target: target.kind, timeoutSeconds,
+          ...(item && { input: { id: item.id, digest: item.digest } }) },
       } };
     });
 }

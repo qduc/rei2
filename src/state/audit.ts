@@ -18,6 +18,7 @@ export function attemptRecord(store: Store, kind: string) {
     grants: {
       files: !!readRoot && (research || kind === 'once'),
       fetchHosts: research ? fetchHosts : [], execution: research ? execution?.kind ?? null : null,
+      experimentEvidence: research && execution?.allowEvidence === true,
       canvasFiles: research && http?.frameOrigin ? http.canvasFiles : [],
       publish: kind === 'surface' || kind === 'feedback',
     },

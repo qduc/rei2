@@ -106,7 +106,7 @@ sudo rei2 status
 | `unsettled_usage` | Match the debit to the provider's independent usage record. Leave it reserved if the outcome is unknown. |
 | `work_failed`, `work_blocked` | Inspect `work` and `audit`. Check the provider, denied capabilities, evidence and action receipts. Use a new message only when repeating the work is safe. |
 
-Actions have a durable intent before execution. A known receipt can be reused within the same item. An uncertain action parks the item for review. Failed provider requests can consume reservations. Retry limits apply across interruptions. Exhausting storage can stop the service, so also monitor systemd restarts, disk free space, failed backup jobs and the time of the last verified off-host copy independently.
+Actions have a durable intent before execution. An identical tool call in the same item returns a labelled cached receipt. The next scheduled item can take a new observation. A queued wake never advances the current turn's clock. An uncertain action parks the item for review. Failed provider requests can consume reservations. Retry limits apply across interruptions. Exhausting storage can stop the service, so also monitor systemd restarts, disk free space, failed backup jobs and the time of the last verified off-host copy independently.
 
 To reconcile an unsettled charge, obtain the actual input tokens, output tokens and total charged USD in millionths. Use a short non-secret receipt reference. Stop both the operator and the service, and use the charge ID from `audit`. The following numbers are illustrative. A charge can settle only once. The original reservation and the review reference remain available through `audit WORK_ID`.
 

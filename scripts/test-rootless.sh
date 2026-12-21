@@ -76,7 +76,7 @@ as_runner node --input-type=module - "$socket" <<'JS'
 import { spawnSync } from 'node:child_process';
 import { dockerArgs } from './dist/tools/jobs.js';
 const { status, stdout } = spawnSync('docker', dockerArgs(process.argv[2], 'rei2-job-preflight'), {
-  input: 'printf ready', stdio: ['pipe', 'pipe', 'inherit'], timeout: 80000,
+  input: JSON.stringify({script:'printf ready'}), stdio: ['pipe', 'pipe', 'inherit'], timeout: 80000,
 });
 if (status !== 0 || stdout?.toString() !== 'ready') throw Error('Runner preflight exit ' + status);
 JS

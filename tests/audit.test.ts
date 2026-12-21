@@ -45,7 +45,7 @@ test('startWork records attempt policy and grants without local paths or endpoin
     limits: store.config.limits,
     model: { name: 'metered-test', contextTokens: 2048, maxOutputTokens: 512, maxRequestBytes: 128_000,
       pricing: { kind: 'metered', inputUsdPerMillion: 1, outputUsdPerMillion: 2 } },
-    grants: { files: true, fetchHosts: ['research.example'], execution: 'ssh', canvasFiles: ['canvas.html'], publish: false },
+    grants: { files: true, fetchHosts: ['research.example'], execution: 'ssh', experimentEvidence: false, canvasFiles: ['canvas.html'], publish: false },
   });
   const serialized = JSON.stringify(record);
   for (const secret of [stateDir, '/private/read/root', '/private/keys/id', '/private/keys/known_hosts',

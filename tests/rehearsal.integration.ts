@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { configSchema } from '../src/config.ts';
 import { executeWork } from '../src/worker.ts';
-import { Store } from '../src/state/db.ts';
+import { digest, Store } from '../src/state/db.ts';
 import { spend } from '../src/state/ledger.ts';
 import { interact, page, recentFeedback, setActive } from '../src/state/surfaces.ts';
 import { command, startWork } from '../src/state/work.ts';
@@ -18,7 +18,8 @@ test('joined rehearsal recovers a mission, runs a sandboxed experiment, and revi
       case 1: return call('schedule_wake', { seconds: 60, reason: 'Review the CSV result' }, 'wake-csv');
       case 2: return answer('Observation saved and a wake is due.');
       case 3: return call('experiment', {
-        script: "python3 -c 'import csv,io; rows=list(csv.DictReader(io.StringIO(\"name,value\\nexample,7\\n\"))); print(\"rows=%d sum=%d\" % (len(rows), sum(int(r[\"value\"]) for r in rows)))'",
+        evidenceId: 1,
+        script: `python3 -c 'import csv,os; rows=list(csv.DictReader(open(os.environ["REI_INPUT"]))); print("rows=%d sum=%d" % (len(rows), sum(int(r["value"]) for r in rows)))'`,
       }, 'experiment-csv');
       case 4: return call('record_finding', {
         claim: 'The CSV contains one row with value 7.', caveats: 'This conclusion covers only the supplied row.', sources: [1, 2],
@@ -52,7 +53,7 @@ test('joined rehearsal recovers a mission, runs a sandboxed experiment, and revi
     model: { url: fixtureServer.url, name: 'fixture', contextTokens: 8192, maxOutputTokens: 512, pricing: { kind: 'local' } },
     limits: { minWakeSeconds: 1, turnMs: 30_000, requestMs: 5_000 },
     http: { origin: 'http://127.0.0.1:3021', frameOrigin: 'http://localhost:3021', canvasFiles: ['rows.csv'] },
-    execution: { kind: 'docker', socket: process.env.REI_DOCKER_SOCKET ?? '/var/run/docker.sock' },
+    execution: { kind: 'docker', allowEvidence: true, socket: process.env.REI_DOCKER_SOCKET ?? '/var/run/docker.sock' },
   });
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const signal = new AbortController().signal;
@@ -67,11 +68,14 @@ test('joined rehearsal recovers a mission, runs a sandboxed experiment, and revi
   store.close();
   store = new Store(config);
   store.acquireWorker();
+  // Replacing the original file must not change the captured observation.
+  writeFileSync(join(readRoot, 'rows.csv'), 'name,value\nexample,92\n');
   const followWork = startWork(store)!;
   assert.equal(followWork.id, wake.id);
   assert.equal((await executeWork(store, followWork, signal)).state, 'completed');
-  const experiment = store.one<{id: number; content: string}>("SELECT id,content FROM evidence WHERE kind='experiment'");
-  assert.match(experiment.content, /rows=1 sum=7/);
+  const experiment = store.one<{id: number; content: string; source: string}>("SELECT id,content,source FROM evidence WHERE kind='experiment'");
+  assert.deepEqual(JSON.parse(experiment.content), { exitCode: 0, stdout: 'rows=1 sum=7\n', stderr: '' });
+  assert.deepEqual(JSON.parse(experiment.source).input, { id: 1, digest: digest('name,value\nexample,7\n') });
   assert.equal(store.one<{n: number}>('SELECT count(*) AS n FROM findings').n, 1);
   assert.deepEqual(JSON.parse(store.one<{sources: string}>('SELECT sources FROM findings').sources), [1, 2]);
   assert.ok(store.one<{n: number}>("SELECT count(*) AS n FROM work WHERE kind='surface' AND status='queued'").n === 1);

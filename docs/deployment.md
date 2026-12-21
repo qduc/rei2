@@ -19,6 +19,7 @@ Build on a clean checkout of the chosen, reviewed commit. The script takes an al
 npm ci --ignore-scripts
 npm run check
 npm run package
+bash scripts/test-package.sh
 name=rei2-$(git rev-parse --short=12 HEAD)
 (cd release && sha256sum -c "$name.tar.gz.sha256")
 git rev-parse HEAD
@@ -46,7 +47,7 @@ On first boot, with the example config unchanged, exercise the loopback listener
 
 ```sh
 sudo systemctl enable --now rei2.service
-curl -fsS http://127.0.0.1:3021/healthz
+curl -fsS --retry-connrefused --retry 5 --retry-delay 1 http://127.0.0.1:3021/healthz
 sudo rei2 status | jq '{mode, trialActive, pending, spending}'
 sudo systemctl stop rei2.service
 ```
@@ -105,7 +106,7 @@ For these illustrative prices the worker reserves 28,672 microdollars and 19,456
 | --- | --- |
 | Local input | Set `readRoot` to an existing dedicated, read-only directory outside credentials, config and state. Use ordinary single-link UTF-8 files. Assume their contents can reach the model. |
 | HTTPS research | Set `fetchHosts` to exact approved DNS names. All paths and query strings at a permitted host can be requests. Consider what an untrusted source could persuade the model to send there. The reader connects to verified public IP addresses directly and has no proxy fallback. |
-| Execution | Configure a dedicated [isolated runner](runner.md). Run doctor after each host, socket or image change. |
+| Execution | Configure a dedicated [isolated runner](runner.md). Consider `allowEvidence` separately. Run doctor after each host, socket or image change. |
 | Canvas | List only explicitly non-sensitive relative paths in `http.canvasFiles` before capture, or approve a particular evidence ID with `share`. Read the [browser boundary](operations.md#private-pages) first. |
 | MCP | Give a chosen client only its [read credential](operations.md#assistant-access). Issue a distinct control credential after review. |
 

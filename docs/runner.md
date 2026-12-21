@@ -18,6 +18,7 @@ For rootless Docker, confirm `rootless`, cgroup version `2`, a working systemd c
 | Resource | Bound |
 | --- | --- |
 | Command | Up to 16,384 characters delivered on stdin to `/bin/sh`. Python 3 is available. |
+| Optional input | One captured observation, up to 256,000 UTF-8 bytes, in a sealed in-memory file. Disabled by default. |
 | Host access | No bind mounts, host sockets, credentials, external network or retained working directory |
 | Container | UID/GID 65534, all capabilities dropped, no new privileges, read-only root, no image pull |
 | Compute | 1 CPU, 192 MiB memory, zero swap, 32 processes, 60 seconds of script runtime |
@@ -25,6 +26,12 @@ For rootless Docker, confirm `rootless`, cgroup version `2`, a working systemd c
 | Results | 64 KiB per output stream. The retained evidence includes the script, image digest, target kind, exit code and output. |
 
 Tool responses to the model have an additional byte ceiling. The agent can retrieve more of the retained output by evidence ID. A cancelled SSH connection may leave its isolated job running until the target's own deadline. Review uncertain actions before resubmission.
+
+## Supplying an observation
+
+A script can always contain text chosen by the model. Authorize a runner only for data the researcher may send to it. To let Rei2 calculate directly on a stored observation, set `allowEvidence` to `true` inside `execution`. This grant covers **all evidence IDs in the database**, including old observations. On SSH, the selected content goes to the approved remote runner. Keep the grant off unless that machine may handle the data.
+
+When the model supplies `evidenceId` to `experiment`, the supervisor verifies the saved content against its SHA-256 digest and sends that snapshot as data. The job receives a read-only path in `$REI_INPUT`. For example, a script can use `open(os.environ["REI_INPUT"])` in Python. Changing the original file later has no effect. The experiment records the input ID and digest in its provenance. No input is attached implicitly. An older runner or one without Linux file sealing may fail this check. Use the same release on both ends.
 
 ## Option A · Forced SSH runner
 
@@ -72,6 +79,26 @@ The service account must be able to reach the dedicated rootless socket. Never a
 { "execution": { "kind": "docker", "socket": "/run/user/1002/docker.sock" } }
 ```
 
+## Tested rootless setup
+
+The [Ubuntu 24.04 rehearsal](../scripts/test-rootless.sh) uses matched Docker Engine, CLI and rootless extras 29.9.3 with containerd 2.4.3 on amd64. Use the [official installation guide](https://docs.docker.com/engine/security/rootless/) and patched, compatible packages for the target host. Mixing the hosted runner's 28.x daemon with the 29.x rootless helper failed at startup or AppArmor setup. Keep host security policy enabled.
+
+Give the dedicated account subordinate UID and GID ranges and a user systemd manager that runs after logout and at boot. Use `loginctl enable-linger` for that account. Check controller delegation on its specific `user@UID.service`. The rehearsal sets `Delegate=cpu cpuset io memory pids` on that unit only. Check the daemon's `HOME`, runtime directory, D-Bus and XDG paths belong to this user. Do not inherit an administrator's environment.
+
+The dedicated test engine has no bridge, port publishing or IP forwarding. The following daemon options are for this single-purpose engine in its own user namespace. Preserve the host firewall and any other Docker daemon's configuration.
+
+```json
+{
+  "bridge": "none",
+  "iptables": false,
+  "ip6tables": false,
+  "ip-forward": false,
+  "ip-masq": false
+}
+```
+
+Use the forced command for separate supervisor and runner accounts, even on a single isolated rehearsal VPS. This avoids sharing the Docker socket with the supervisor.
+
 ## Verify the grant
 
-Stop the worker, run `sudo rei2 doctor` and require `execution` to match the configured target. Doctor runs an isolated fixed `printf` probe. During a bounded rehearsal, check the tool through the actual hardened service as well. Confirm the job can compute, sees only loopback, cannot write the root filesystem and cannot see a prior job's scratch files. If the target is unavailable, leave execution disabled while investigating. Never substitute a direct shell on the supervisor.
+Stop the worker, run `sudo rei2 doctor` and require `execution` to match the configured target. Doctor runs a fixed probe in the sandbox. It also exercises the sealed input path with synthetic data when `allowEvidence` is enabled. During a bounded rehearsal, check the tool through the actual hardened service as well. Confirm the job can compute, sees only loopback, cannot write the root filesystem and cannot see a prior job's scratch files. If the target is unavailable, leave execution disabled while investigating. Never substitute a direct shell on the supervisor.

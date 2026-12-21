@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { runJob } from '../src/tools/jobs.ts';
 
@@ -19,6 +20,29 @@ python3 -c "print(int(open('/tmp/previous').read()) * 3)"
   assert.deepEqual(job, { exitCode: 0, stdout: '42\n', stderr: '' });
   const second = await runJob(target, 'test ! -f /tmp/previous && exit 7', AbortSignal.timeout(25_000));
   assert.equal(second.exitCode, 7);
+});
+
+test('exact evidence arrives as a sealed file and stays out of later jobs', async () => {
+  const data = '*/\n\0'.repeat(64_000);
+  const result = await runJob({ ...target, allowEvidence: true }, `
+set -eu
+python3 - <<'PY'
+import hashlib, os
+path = os.environ['REI_INPUT']
+with open(path, 'rb') as f:
+    print(hashlib.sha256(f.read()).hexdigest())
+try:
+    with open(path, 'wb') as f:
+        f.write(b'changed')
+    raise AssertionError("input was writable")
+except OSError:
+    pass
+PY
+`, AbortSignal.timeout(25_000), data);
+  const expected = createHash('sha256').update(data).digest('hex');
+  assert.deepEqual(result, { exitCode: 0, stdout: expected + '\n', stderr: '' });
+  const clean = await runJob(target, 'test -z "$REI_INPUT"', AbortSignal.timeout(25_000));
+  assert.equal(clean.exitCode, 0);
 });
 
 test('bound stdout and terminate cancelled jobs', async () => {

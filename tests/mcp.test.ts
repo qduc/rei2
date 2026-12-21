@@ -186,6 +186,15 @@ test('MCP distinguishes an unknown ID from a damaged source when following a cit
 
   const reader = await f.makeClient(['read']);
   try {
+    const workItem = textJson(await reader.client.callTool({ name: 'work', arguments: { id: work } })) as {
+      evidence: Array<{ id: number }>;
+      findings: Array<{ id: number; sources: number[] }>;
+      followUps: unknown[];
+    };
+    assert.deepEqual(workItem.evidence, [{ id: fileId }, { id: experimentId }]);
+    assert.deepEqual(workItem.findings, [{ id: 1, sources: [fileId, experimentId] }]);
+    assert.deepEqual(workItem.followUps, []);
+
     const guessed = await reader.client.callTool({ name: 'evidence', arguments: { id: experimentId + 1000 } });
     assert.equal(guessed.isError, true);
     const guessedText = guessed.content[0]?.type === 'text' ? guessed.content[0].text ?? '' : '';
@@ -230,7 +239,9 @@ test('MCP work reads completed output in UTF-8 pages using returned string offse
   try {
     const pending = textJson(await reader.client.callTool({ name: 'work', arguments: { id: pendingId } })) as {
       output: string | null; nextOffset: number | null; truncated: boolean;
+      findings: unknown[];
     };
+    assert.deepEqual(pending.findings, []);
     assert.equal(pending.output, null);
     assert.equal(pending.nextOffset, null);
     assert.equal(pending.truncated, false);

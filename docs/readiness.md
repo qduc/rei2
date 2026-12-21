@@ -71,7 +71,8 @@ A narrow screen exposed another four pixels of overflow. The model wrote a corre
 
 ## What the checks exposed
 
-- The smallest test model sometimes announced a plan without calling the scheduler. A durable queued wake is the evidence of a follow-up.
+- The smallest test model sometimes announced a plan without calling the scheduler. Another model scheduled a real follow-up but incorrectly claimed to have recorded a finding. The [next visit](../tests/research.test.ts), local `work` command and [assistant lookup](../tests/mcp.test.ts) now distinguish stored IDs from the earlier answer.
+- A client tried to fetch a guessed ID before the finding returned. The MCP descriptions now explain that `sources` holds the required IDs. A nonexistent ID and a damaged source produce separate errors. A digest mismatch withholds the contents.
 - A model mistook a cached read after scheduling for a future observation. The tool now labels cached results. Wake instructions distinguish a fresh visit and the prior work carries a timestamp.
 - One test client retrieved the right CSV and misread the winning row. A larger model using the same client and inputs returned the correct result. Another report described disjoint timing ranges as overlapping. Retaining the source makes these errors checkable. These examples cannot establish a model ranking.
 - One generated page declared events without wiring a control. Another rendered labels with zero-height bars. The host checks for event wiring and rejects exact duplicate publications. It reports script error classes or a count of collapsed elements. [Browser checks](https://github.com/qduc/rei2/actions/runs/50871159934) verified that automatic emissions on load and synthetic clicks were suppressed while user actions and diagnostics could arrive together. A working event and a valid HTML bundle alone do not validate a chart.

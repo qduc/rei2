@@ -39,6 +39,11 @@ export function listEvidence(store: Store, query = '', before = Number.MAX_SAFE_
     ORDER BY id DESC LIMIT ?`, before, query, query, query, limit);
 }
 
+export function workFindings(store: Store, work: number) {
+  return store.all<{ id: number; sources: string }>('SELECT id,sources FROM findings WHERE work=? ORDER BY id', work)
+    .map(row => ({ id: row.id, sources: JSON.parse(row.sources) as number[] }));
+}
+
 export function findings(store: Store, before = Number.MAX_SAFE_INTEGER, limit = 10) {
   return store.all<{id: number; work: number; claim: string; caveats: string; sources: string; created: number}>(
     'SELECT * FROM findings WHERE id<? ORDER BY id DESC LIMIT ?', before, limit)

@@ -71,6 +71,37 @@ test('research work records evidence, finding, wake, and history across reopen',
   assert.equal(startWork(reopened), undefined);
 });
 
+test('a later visit distinguishes an earlier report from saved records', async t => {
+  const server = await provider((_body, index) => {
+    if (index === 0) return call('read_file', { path: 'rows.csv' }, 'read-earlier');
+    if (index === 1) return call('schedule_wake', { seconds: 120, reason: 'Check the result later' }, 'wake-earlier');
+    if (index === 2) return answer('I saved finding #99.');
+    return answer('I checked the earlier work.');
+  });
+  t.after(() => server.close());
+  const store = new Store(fixture(t, server.url));
+  t.after(() => store.close());
+  store.acquireWorker();
+  command(store, 'local', { type: 'mission', text: 'Read rows.csv and report your finding.' }, 'mission-history');
+  const signal = new AbortController().signal;
+  const firstWork = startWork(store);
+  assert.ok(firstWork);
+  assert.equal((await executeWork(store, firstWork, signal)).state, 'completed');
+  store.run("UPDATE work SET due=0 WHERE kind='wake'");
+  const wakeWork = startWork(store);
+  assert.ok(wakeWork);
+  assert.equal((await executeWork(store, wakeWork, signal)).state, 'completed');
+
+  const laterRequest = server.requests.at(-1)!;
+  const laterContext = laterRequest.messages.map(message => message.content ?? '').join('\n');
+  assert.match(laterContext, /I saved finding #99\./);
+  assert.match(laterContext, /Evidence IDs: 1/);
+  assert.match(laterContext, /Finding IDs: none/);
+  assert.match(laterContext, /Follow-up IDs: 2/);
+  assert.equal(store.one<{ n: number }>('SELECT count(*) AS n FROM findings').n, 0);
+  assert.equal(store.one<{ n: number }>("SELECT count(*) AS n FROM work WHERE status='completed'").n, 2);
+});
+
 test('identical calls are cached within work and a note alone cannot support a finding', async t => {
   const fixtureServer = await provider((_body, index) => {
     if (index === 0 || index === 1) return call('save_note', { title: 'Repeated', text: 'same content' }, `note-${index}`);

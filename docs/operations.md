@@ -18,7 +18,7 @@ sudo rei2 audit
 | `sudo rei2 pause` | Hold new dispatches. A cleanly interrupted eligible item can retry after resume, subject to its attempt cap. |
 | `sudo rei2 resume` | Allow work within the current policy. Queued items can immediately start spending. |
 | `sudo rei2 status` | Show the mode, trial, active/last/next work, wake reason, allowances, disk use and alerts. Times are UTC milliseconds. |
-| `sudo rei2 work 12` | Read one instruction, attempts, result and terminal reason. |
+| `sudo rei2 work 12` | Read the instruction, result, attempts, terminal reason and saved records. |
 | `sudo rei2 audit` | List the first 50 unsettled charges and the 50 most recent blocked or failed items. |
 | `sudo rei2 audit 12` | Inspect each attempt’s policy, due time, actual start and delay. Review action receipts, evidence IDs, charges and reconciliations. |
 | `sudo rei2 findings` | List recent candidate claims with caveats and source IDs. |
@@ -30,6 +30,8 @@ A message is committed before it runs. Save the returned work ID. Reuse the same
 echo '{"instruction":"Inspect rows.csv and record what you can verify. Choose a useful next question."}' \
   | sudo rei2 message rehearsal-001
 ```
+
+Compare the `output` of `work` with its `evidence`, `findings` and `followUps` arrays. These come directly from committed rows. A completed answer may claim to have saved a finding even when `findings` is empty. Check an actual finding’s `sources` IDs and follow-up status before relying on it. The next research turn sees the stored IDs separately from the prior model’s report.
 
 With no active trial the work waits. Setting a mission requires a local operator and an idle worker. It cancels queued work from the previous mission. Prior evidence remains accessible in the same database. Rei2 can retrieve earlier claims with `list_findings` and inspect an experiment's original script, image and input digest with `read_evidence` using `part=source`. These tools return continuation offsets for long records. At each research attempt the model sees its remaining allowance and trial deadline. The worker enforces those limits separately. A timed follow-up needs a successful `schedule_wake` call and a completed parent. One wake is permitted per item. Exact repeats with no new observation are refused, and a configurable depth limit stops autonomous chains.
 

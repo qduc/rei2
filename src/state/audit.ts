@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { InputError, PolicyError } from '../errors.ts';
 import type { Store } from './db.ts';
+import { workFindings } from './evidence.ts';
 
 const file = new URL('../../REVISION', import.meta.url);
 export const revision = existsSync(file) ? readFileSync(file, 'utf8').trim() : 'development';
@@ -49,6 +50,7 @@ export function audit(store: Store, id?: number) {
     actions: store.all(`SELECT id,name,digest,created,result IS NULL AS uncertain,
       json_extract(result,'$.isError') AS failed FROM actions WHERE work=? ORDER BY id`, id),
     evidence: store.all('SELECT id,kind,digest FROM evidence WHERE work=? ORDER BY id', id),
+    findings: workFindings(store, id),
     charges: store.all(`SELECT c.*,r.reference,r.created AS reviewed,r.reservedInput,r.reservedOutput,r.reservedMicros
       FROM charges c LEFT JOIN reconciliations r ON c.id=r.charge WHERE c.work=? ORDER BY c.id`, id),
   };

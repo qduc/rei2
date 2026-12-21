@@ -9,7 +9,7 @@ import { loadKeys } from './web/auth.ts';
 import { Store } from './state/db.ts';
 import { evidence, findings, listEvidence } from './state/evidence.ts';
 import { disableSurface, pages, recentFeedback, requestSurface, selectVersion, versions } from './state/surfaces.ts';
-import { command, getWork, instruction, status } from './state/work.ts';
+import { command, getWork, instruction, status, workRecords } from './state/work.ts';
 import { startHttp } from './web/http.ts';
 import { once, worker } from './worker.ts';
 
@@ -122,7 +122,11 @@ async function main() {
         break;
       }
       case 'status': print(status(store)); break;
-      case 'work': print(getWork(store, z.coerce.number().int().positive().parse(arg)) ?? null); break;
+      case 'work': {
+        const work = getWork(store, z.coerce.number().int().positive().parse(arg));
+        print(work ? { ...work, ...workRecords(store, work.id) } : null);
+        break;
+      }
       case 'evidence': print(arg ? evidence(store, z.coerce.number().int().positive().parse(arg)) : listEvidence(store)); break;
       case 'findings': print(findings(store)); break;
       default: throw new InputError('Unknown command');

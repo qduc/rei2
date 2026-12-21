@@ -7,9 +7,14 @@ import { runOnce } from './runtime/turn.ts';
 import { createModel } from './runtime/model.ts';
 import type { Store } from './state/db.ts';
 import { reserveAttempt, spend } from './state/ledger.ts';
-import { finishWork, getWork, operator, recover, startWork, status, type Work } from './state/work.ts';
+import { finishWork, getWork, operator, recover, startWork, status, workRecords, type Work } from './state/work.ts';
 import { canvasTurn } from './tools/canvas.ts';
 import { researchTools } from './tools/research.ts';
+
+function ids(rows: { id: number }[]) {
+  if (!rows.length) return 'none';
+  return rows.slice(0, 12).map(row => row.id).join(', ') + (rows.length > 12 ? ' (more omitted)' : '');
+}
 
 function context(store: Store, work: Work) {
   const instructions = [
@@ -46,10 +51,12 @@ function context(store: Store, work: Work) {
     const recent = store.all<Work>(`SELECT * FROM work WHERE mission IS ? AND status='completed'
       AND kind NOT IN ('surface','feedback','once') ORDER BY finished DESC,id DESC LIMIT 3`, work.mission);
     for (const previous of recent.reverse()) {
-      if (!previous.output) continue;
+      const saved = workRecords(store, previous.id);
       history.push({ type: 'summary', id: ('previous-' + previous.id) as ItemId, replaces: [],
         text: 'Work #' + previous.id + ' finished ' + new Date(previous.finished!).toISOString() +
-          '\n' + utf8Prefix(previous.prompt, 512) + '\n' + utf8Prefix(previous.output, 1536) });
+          '\nEvidence IDs: ' + ids(saved.evidence) + '\nFinding IDs: ' + ids(saved.findings) +
+          '\nFollow-up IDs: ' + ids(saved.followUps) + '\nEarlier instruction: ' + utf8Prefix(previous.prompt, 512) +
+          '\nEarlier model report (unverified): ' + utf8Prefix(previous.output ?? '', 1536) });
     }
   }
   if (work.attempts > 1) {

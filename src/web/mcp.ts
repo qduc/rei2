@@ -4,7 +4,7 @@ import { utf8Prefix } from '../bytes.ts';
 import { InputError, safeMessage } from '../errors.ts';
 import type { Store } from '../state/db.ts';
 import { evidence, findings, listEvidence } from '../state/evidence.ts';
-import { command, getWork, instruction, requestId, status } from '../state/work.ts';
+import { command, getWork, instruction, requestId, status, workRecords } from '../state/work.ts';
 
 const id = z.int().positive();
 const cursor = id.describe('Omit on the first request. For older entries use the last ID returned by the previous page.').optional();
@@ -38,7 +38,7 @@ export function mcp(store: Store) {
       inputSchema: z.strictObject({}), annotations: readOnly,
     }, () => respond(() => status(store)));
     server.registerTool('work', {
-      description: 'Check work by receipt ID, including its result, evidence IDs and follow-ups. Follow nextOffset until null for long output.',
+      description: 'Check work by receipt ID. Compare the model output with the stored evidence, findings and follow-ups. Follow nextOffset until null for long output.',
       inputSchema: byOffset, annotations: readOnly,
     }, ({ id, offset = 0 }) => respond(() => {
       const row = getWork(store, id);
@@ -46,8 +46,7 @@ export function mcp(store: Store) {
       const { content, nextOffset } = page(row.output ?? '', offset, 32_768, 'output');
       return {
         ...row, output: row.output === null ? null : content, nextOffset, truncated: nextOffset !== null,
-        evidence: store.all('SELECT id FROM evidence WHERE work=? ORDER BY id', id),
-        followUps: store.all('SELECT id,kind,due,status FROM work WHERE parent=? ORDER BY id', id),
+        ...workRecords(store, id),
       };
     }));
     server.registerTool('findings', {

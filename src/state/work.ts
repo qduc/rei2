@@ -4,6 +4,7 @@ import { PolicyError, InputError } from '../errors.ts';
 import { attemptRecord } from './audit.ts';
 import { digest, type Store } from './db.ts';
 import { cost, spend } from './ledger.ts';
+import { workFindings } from './evidence.ts';
 
 export type Kind = 'once' | 'message' | 'mission' | 'wake' | 'feedback' | 'surface';
 export type Status = 'queued' | 'running' | 'completed' | 'blocked' | 'failed' | 'cancelled';
@@ -39,6 +40,16 @@ export interface Receipt { request: string; work?: number; mode: Mode }
 
 export const operator = (store: Store) => store.one<Operator>('SELECT * FROM operator');
 export const getWork = (store: Store, id: number) => store.get<Work>('SELECT * FROM work WHERE id=?', id);
+
+// Read committed records independently of the model's final text.
+export function workRecords(store: Store, id: number) {
+  return {
+    evidence: store.all<{ id: number }>('SELECT id FROM evidence WHERE work=? ORDER BY id', id),
+    findings: workFindings(store, id),
+    followUps: store.all<Pick<Work, 'id' | 'kind' | 'due' | 'status'>>(
+      'SELECT id,kind,due,status FROM work WHERE parent=? ORDER BY id', id),
+  };
+}
 
 // Call under the transaction that accepts the originating command, action or feedback.
 export function enqueue(store: Store, kind: Kind, text: string, due: number, parent?: Work): number {

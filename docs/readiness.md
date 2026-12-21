@@ -52,6 +52,8 @@ The operator stopped the unit, reinstalled 27c4aa0 from the retained release dir
 
 Claude Code with a local Qwen3 backend submitted an instruction over HTTPS while the gateway was paused. The returned ID was 1. After a gateway restart the official MCP client replayed the same request and received the original receipt. A conflicting payload was rejected. The queue held one item with zero model calls. Resuming made one call. A fresh read-only Claude Code connection retrieved the completed answer, `37 plus 18 is 55.` The old read key returned 401 after rotation and the new key could read the result.
 
+The same client also inspected the restored experiment with the service stopped. On the first attempt it guessed an evidence ID before the finding returned. After [clarifying how to follow citations](https://github.com/qduc/rei2/commit/55694a6), the same prompt produced a request for `findings` with no cursor, followed by `evidence` with the actual source ID `3`. The assistant returned the stored reason for stopping, the claim, the two-measurement limitation and the exact output `166\n`. This was one successful retry on a local model. The [client tests](../tests/mcp.test.ts) also checked separate handling of missing and damaged records.
+
 ### Direct Python experiment
 
 A local Qwen3-8B model received the same instruction and ten synthetic rows on two Ubuntu VMs. It chose what to compare. Both runs used the same model settings, limits, sealed file digest and SSH target configuration. Each job used the same pinned Python image under rootless Docker.
@@ -72,7 +74,6 @@ A narrow screen exposed another four pixels of overflow. The model wrote a corre
 ## What the checks exposed
 
 - The smallest test model sometimes announced a plan without calling the scheduler. Another model scheduled a real follow-up but incorrectly claimed to have recorded a finding. The [next visit](../tests/research.test.ts), local `work` command and [assistant lookup](../tests/mcp.test.ts) now distinguish stored IDs from the earlier answer.
-- A client tried to fetch a guessed ID before the finding returned. The MCP descriptions now explain that `sources` holds the required IDs. A nonexistent ID and a damaged source produce separate errors. A digest mismatch withholds the contents.
 - A model mistook a cached read after scheduling for a future observation. The tool now labels cached results. Wake instructions distinguish a fresh visit and the prior work carries a timestamp.
 - One test client retrieved the right CSV and misread the winning row. A larger model using the same client and inputs returned the correct result. Another report described disjoint timing ranges as overlapping. Retaining the source makes these errors checkable. These examples cannot establish a model ranking.
 - One generated page declared events without wiring a control. Another rendered labels with zero-height bars. The host checks for event wiring and rejects exact duplicate publications. It reports script error classes or a count of collapsed elements. [Browser checks](https://github.com/qduc/rei2/actions/runs/50871159934) verified that automatic emissions on load and synthetic clicks were suppressed while user actions and diagnostics could arrive together. A working event and a valid HTML bundle alone do not validate a chart.

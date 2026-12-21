@@ -30,6 +30,7 @@ The demonstrations used synthetic records and disposable infrastructure. Real in
 
 - [Ubuntu CI](https://github.com/qduc/rei2/actions/runs/50880398054) built the same archive as the independent local build of [802fb78](https://github.com/qduc/rei2/commit/802fb78bb1883d0f880effdd118af02a2ae400c0). Both produced SHA-256 `7a3e375c702a7707bd99600675f72910b69a29fe7ed2653e8f273f83fb4f5faa`. Use the checksum of the chosen release for deployment.
 - [An independent rebuild](https://github.com/qduc/rei2/actions/runs/50890308503) also matched the local archive of [716e534](https://github.com/qduc/rei2/commit/716e534e66005fd6c48029aef9812bb830ef6dd3). It checked installer refusal during startup and active service, preservation of a UTF-8 byte order mark and exact reconstruction of a 98,310-byte work result through MCP.
+- [Ubuntu CI](https://github.com/qduc/rei2/actions/runs/50905958826) and the independent local build of [26c18a7](https://github.com/qduc/rei2/commit/26c18a76946be07065a0677763aa89a8d82bb894) produced SHA-256 `474bd3c383ee00ed1aae760a8d251f58752a81e39863969bab02da171f9f2685`. CI passed 106 default tests and 11 integration tests, including real Chromium, HTTPS retrieval and forced SSH execution.
 - A cold boot showed that the rootless Docker socket could appear before the engine accepted jobs. The optional [startup probe](../deploy/preflight.conf) tests a real job. CI removed the SSH host pin, confirmed startup failed with one paused item and zero model calls, then restored the pin and completed a calculation under systemd.
 - Revoking a canvas file clearance while work is queued now [blocks that design](../tests/canvas.test.ts) on restart before any new model call. Explicit local approval of the retained snapshot still works.
 
@@ -47,6 +48,16 @@ A separate Ubuntu 24.04.5 VM used a scripted provider to put failures at known p
 In a separate Ubuntu VM, [716e534](https://github.com/qduc/rei2/commit/716e534e66005fd6c48029aef9812bb830ef6dd3) captured a three-row UTF-8 CSV with a byte order mark, non-ASCII names and CRLF line endings. A scripted provider requested a Python sum over the sealed file. The result was `165`. While paused, a second instruction was queued and a verified snapshot was taken.
 
 The operator stopped the unit, reinstalled 27c4aa0 from the retained release directory and started it while paused. The same procedure returned the service to 716e534. Both versions passed their SSH probe, matched the stored file and experiment digests, returned the same two source IDs and preserved all four settled requests. The pending item still had zero attempts. The configuration and key checksums matched and the CLI and systemd unit matched the selected release each time. These two versions use the same SQLite schema. An incompatible downgrade still needs its matching backup.
+
+### Private gateway through a reboot
+
+An isolated Ubuntu 24.04.5 VM installed [26c18a7](https://github.com/qduc/rei2/commit/26c18a76946be07065a0677763aa89a8d82bb894) over a prepared service and runner. Caddy 2.11.9 used the [two site blocks](../deploy/Caddyfile) with loopback bindings and an internal CA. The client verified both names against that CA. A scripted provider supplied known tool calls. A separate one-shot database handled the initial CLI check.
+
+1. The service started as `rei2`. The official MCP client paused the worker and submitted a request twice. A conflicting retry was rejected. One item waited with zero service calls.
+2. After rotation of the read key and a full guest reboot, the old key returned 401. The previous viewer session also failed. Reconnecting and resending the same request returned the original receipt with no additional item.
+3. The control client resumed work. Python ran under rootless Docker through forced SSH. The read-only client retrieved the finding and both source records, verified their SHA-256 digests and checked the sealed CSV sum of `83`.
+4. The authenticated HTTP test submitted two diagnostic classes and one interaction. One review produced a second version. Duplicates were ignored, a stale event failed, and logout invalidated the session. The service ledger contained seven settled requests and 770 simulated tokens. The separate [Chromium test](../tests/browser.integration.ts) exercises real browser behavior.
+5. After shutdown, the test compared the encrypted export's checksum, decrypted it outside the guest and restored a fresh database. Rows in all twelve data tables matched the independent snapshot. The restored operator was stopped and no trial was active.
 
 ### Assistant control rehearsal
 
@@ -71,12 +82,21 @@ A local Qwen3-8B model chose the layout, colors, controls and HTML for five synt
 
 A narrow screen exposed another four pixels of overflow. The model wrote a corrected draft. The operator previewed and activated it after the turn was interrupted, rolled back to an earlier version and restored the draft. At widths of 360, 390 and 1,080 pixels the bars hid and returned to their original heights. Each click delivered one accepted event. The preview delivered none. These checks used browser-driven input and synthetic data. A human review of the actual presentation is still useful.
 
+### From a saved finding to a page
+
+We restored the ten-row Python run into separate copies with fresh viewer and MCP credentials. This part ran as the workspace user, outside the Ubuntu guest. The researcher could request a private page from the cleared CSV. It could not publish experiment output automatically. Each run began with the same prompt, model, limits and stored finding.
+
+- On [e1d90d2](https://github.com/qduc/rei2/commit/e1d90d2b351dc44be9c88271434e79600ae2e72d), the model twice selected the experiment. The host denied it and blocked the repeated request. No page appeared.
+- With [source types shown alongside IDs](https://github.com/qduc/rei2/commit/c9af92a63b261b3f9e2ac0b0b7eebfd11aeb8a8d), it chose the permitted file. The resulting page assumed a missing chart library. A script error masked a 248-pixel overflow on a 360-pixel screen. The repair still produced an empty chart. The authenticated reader could independently retrieve both original sources and confirm the two timing means.
+- The [viewer and feedback tests](https://github.com/qduc/rei2/actions/runs/50904092620) now cover separate script and layout diagnostics on the same version. Chromium reported three problems in one page load. A reload added no duplicates. A burst of 25 interactions did not displace the diagnostics. Only the first diagnostic on a version may trigger an automatic review.
+
 ## What the checks exposed
 
 - The smallest test model sometimes announced a plan without calling the scheduler. Another model scheduled a real follow-up but incorrectly claimed to have recorded a finding. The [next visit](../tests/research.test.ts), local `work` command and [assistant lookup](../tests/mcp.test.ts) now distinguish stored IDs from the earlier answer.
 - A model mistook a cached read after scheduling for a future observation. The tool now labels cached results. Wake instructions distinguish a fresh visit and the prior work carries a timestamp.
 - One test client retrieved the right CSV and misread the winning row. A larger model using the same client and inputs returned the correct result. Another report described disjoint timing ranges as overlapping. Retaining the source makes these errors checkable. These examples cannot establish a model ranking.
 - One generated page declared events without wiring a control. Another rendered labels with zero-height bars. The host checks for event wiring and rejects exact duplicate publications. It reports script error classes or a count of collapsed elements. [Browser checks](https://github.com/qduc/rei2/actions/runs/50871159934) verified that automatic emissions on load and synthetic clicks were suppressed while user actions and diagnostics could arrive together. A working event and a valid HTML bundle alone do not validate a chart.
+- A page request waited 89 seconds for the research turn to finish. The worker reported a stall even though it started the page immediately afterward. The [queue alert](../tests/health.test.ts) now measures idle time with eligible work. A child waiting for a parent's retry neither triggers an alert nor hides a different overdue item.
 - Copying a test CSV into a script could hide a transcription error. [The updated rehearsal](https://github.com/qduc/rei2/actions/runs/50866330814) changed the original CSV after capture and computed on the sealed, digest-verified snapshot. Both the Docker and SSH paths were exercised.
 - A five-minute implicit HTTP timeout interrupted slow local generation. A single bounded native request now uses the configured deadline. Uncertain usage stays reserved until independently reconciled.
 - An opaque iframe can navigate itself. Only explicitly non-sensitive material belongs in an executable document, even behind authentication.

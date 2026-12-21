@@ -8,7 +8,7 @@ import { runJob } from './tools/jobs.ts';
 import { loadKeys } from './web/auth.ts';
 import { Store } from './state/db.ts';
 import { evidence, findings, listEvidence } from './state/evidence.ts';
-import { disableSurface, pages, recentFeedback, requestSurface, setActive, versions } from './state/surfaces.ts';
+import { disableSurface, pages, recentFeedback, requestSurface, selectVersion, versions } from './state/surfaces.ts';
 import { command, getWork, instruction, status } from './state/work.ts';
 import { startHttp } from './web/http.ts';
 import { once, worker } from './worker.ts';
@@ -79,8 +79,7 @@ async function main() {
           if (action === 'disable') {
             disableSurface(store, id);
           } else {
-            if (action === 'activate') store.run('UPDATE surfaces SET enabled=1 WHERE id=?', id);
-            setActive(store, id, action === 'withdraw' ? null : z.coerce.number().int().positive().parse(process.argv[4]));
+            selectVersion(store, id, action === 'withdraw' ? null : z.coerce.number().int().positive().parse(process.argv[4]));
           }
         });
         print({ action, id });

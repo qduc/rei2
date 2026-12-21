@@ -64,6 +64,7 @@ export function canvasTurn(ctx: Context) {
     'Values must be numbers or booleans. Example: a click on a bar can emit its numeric index. Avoid collecting personal information.',
     'An event beginning with _ is a browser diagnostic. Script errors give a line number. _InvalidEvent means an invalid payload.',
     '_CollapsedHeight counts elements with positive percentage heights that rendered at zero height.',
+    '_HorizontalOverflow gives the number of pixels the document extends beyond its viewport.',
     'On feedback, check the document for mistakes and publish a corrected version when needed. Emit once per user action.',
     'Preserve source values and units throughout the interaction. Never substitute random or invented observations.',
     'Use readable labels on phones. Check JavaScript types. A successful active publication ends this turn.',
@@ -75,6 +76,9 @@ export function canvasTurn(ctx: Context) {
   const checks: string[] = [];
   if (diagnostic?.name === '_CollapsedHeight') {
     checks.push('Percentage heights need a definite containing height. A min-height alone can still give zero. Use a definite size or independent units.');
+  }
+  if (diagnostic?.name === '_HorizontalOverflow') {
+    checks.push('Check that widths include padding and borders on narrow screens. Prefer box-sizing: border-box and flexible layout over clipping content.');
   }
   if (diagnostic?.name === '_ReferenceError') {
     checks.push('An identifier is out of scope. Check variable names inside callbacks. The line number can be relative to an inline script.');

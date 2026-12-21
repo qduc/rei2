@@ -143,6 +143,20 @@ test('only the viewer can reach private work and only declared observations cros
   const warning = recentFeedback(store, source).at(-1)!;
   assert.equal(warning.name, '_CollapsedHeight');
   assert.equal(warning.value, 1);
+  requestSurface(store, source);
+  const overflow = startWork(store)!;
+  publish(store, overflow, {
+    title: 'Viewport overflow example',
+    html: '<!doctype html><body style="margin:0"><div style="width:calc(100vw + 27px)">Wide</div>',
+    events: [],
+  });
+  finishWork(store, overflow, 'completed', null, 'ready');
+  const over = page.waitForResponse(response => response.url().endsWith('/events'));
+  await page.goto(origin + '/s/' + source);
+  assert.equal((await over).status(), 200);
+  const width = recentFeedback(store, source).at(-1)!;
+  assert.equal(width.name, '_HorizontalOverflow');
+  assert.equal(width.value, 27);
   await page.goto(origin);
   await page.getByRole('button', { name: 'Sign out' }).click();
   await page.getByLabel('Private access key').waitFor();

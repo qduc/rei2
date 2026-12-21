@@ -57,7 +57,9 @@ export function frame(origin: string) {
         const box = el.getBoundingClientRect();
         if (box.width > 0 && box.height === 0) count++;
       }
+      const excess = document.documentElement.scrollWidth - innerWidth;
       if (count) send({ name: '_CollapsedHeight', value: count });
+      else if (excess > 0) send({ name: '_HorizontalOverflow', value: Math.min(excess, 100000) });
     }, 750);
   });
   parent.postMessage('ready', host);

@@ -13,7 +13,7 @@ export const bundle = z.strictObject({
   draft: z.boolean().optional(),
 });
 
-const diagnostic = z.enum(['_TypeError', '_SyntaxError', '_ReferenceError', '_ScriptError', '_InvalidEvent', '_CollapsedHeight']);
+const diagnostic = z.enum(['_TypeError', '_SyntaxError', '_ReferenceError', '_ScriptError', '_InvalidEvent', '_CollapsedHeight', '_HorizontalOverflow']);
 const event = z.strictObject({
   id: z.uuid(), version: id, name: z.union([name, diagnostic]),
   value: z.union([z.boolean(), z.number().min(-1e12).max(1e12)]),
@@ -47,8 +47,20 @@ export function versions(store: Store, surface: number, limit = 100) {
 export function disableSurface(store: Store, surface: number) {
   const update = store.run('UPDATE surfaces SET enabled=0,active=NULL WHERE id=?', surface);
   if (!update.changes) throw new InputError('Unknown surface');
-  store.run(`UPDATE work SET status='cancelled',finished=?,reason='Surface disabled'
-    WHERE status='queued' AND kind IN ('surface','feedback') AND prompt=?`, Date.now(), String(surface));
+  cancelEdits(store, surface, 'Surface disabled');
+}
+
+// Use only for a local operator selection, in the same transaction as
+// changing the active version. A prior edit must not undo the selection.
+export function selectVersion(store: Store, surface: number, version: number | null) {
+  if (version !== null) store.run('UPDATE surfaces SET enabled=1 WHERE id=?', surface);
+  setActive(store, surface, version);
+  cancelEdits(store, surface, 'Operator changed the active version');
+}
+
+function cancelEdits(store: Store, surface: number, reason: string) {
+  store.run(`UPDATE work SET status='cancelled',finished=?,reason=?
+    WHERE status='queued' AND kind IN ('surface','feedback') AND prompt=?`, Date.now(), reason, String(surface));
   store.run(`UPDATE work SET interruption='stop'
     WHERE status='running' AND kind IN ('surface','feedback') AND prompt=?`, String(surface));
 }

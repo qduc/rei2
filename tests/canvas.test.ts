@@ -7,10 +7,10 @@ import test from 'node:test';
 import { configSchema } from '../src/config.ts';
 import { executeWork } from '../src/worker.ts';
 import { Store } from '../src/state/db.ts';
-import { disableSurface, interact, page, publish, requestSurface, setActive, versions } from '../src/state/surfaces.ts';
+import { disableSurface, interact, page, publish, requestSurface, selectVersion, setActive, versions } from '../src/state/surfaces.ts';
 import { saveEvidence } from '../src/state/evidence.ts';
 import { editDocument } from '../src/tools/canvas.ts';
-import { command, finishWork, startWork } from '../src/state/work.ts';
+import { command, finishWork, getWork, startWork } from '../src/state/work.ts';
 import { answer, call, provider } from './helpers/provider.ts';
 
 const marker = 'PRIVATE_MISSION_MARKER_7c813';
@@ -140,6 +140,57 @@ test('targeted edits require unique literal matches, preserve dollar signs and c
   assert.throws(() => editDocument('XX', [{ before: 'X', after: 'Y' }]), /Multiple matches/);
   assert.equal(editDocument('a$b', [{ before: '$', after: '$&' }]), 'a$&b');
   assert.throws(() => editDocument('x', [{ before: 'x', after: 'é'.repeat(33_000) }]), /too large/);
+});
+
+test('operator version selection cancels only that surface work and keeps history', t => {
+  const store = setup(t, 'http://127.0.0.1:1');
+  const owner = startWork(store, 'seed')!;
+  const first = saveEvidence(store, owner.id, { title: 'first', content: 'first', kind: 'file', source: {} });
+  const second = saveEvidence(store, owner.id, { title: 'second', content: 'second', kind: 'file', source: {} });
+  finishWork(store, owner, 'completed', null, null);
+
+  function createVersion(source: number, title: string) {
+    store.transaction(() => requestSurface(store, source));
+    const job = startWork(store)!;
+    const version = store.transaction(() => publish(store, job, {
+      title, html: `<button onclick="rei2.emit('pick',1)">${title}</button>`, events: ['pick'],
+    }));
+    finishWork(store, job, 'completed', null, null);
+    return version;
+  }
+  const version1 = createVersion(first, 'One');
+  const version2 = createVersion(first, 'Two');
+  createVersion(second, 'Other');
+  const queueFeedback = (version: number) => {
+    interact(store, first, { id: randomUUID(), version, name: 'pick', value: 1 });
+    return store.one<{id: number}>("SELECT id FROM work WHERE kind='feedback' AND status='queued'").id;
+  };
+  const queuedFeedback = queueFeedback(version2);
+  store.transaction(() => requestSurface(store, first));
+  const running = startWork(store)!;
+  const otherSurface = store.transaction(() => requestSurface(store, second));
+  const unrelated = command(store, 'local', { type: 'message', text: 'Separate task' }).work!;
+
+  store.transaction(() => selectVersion(store, first, version1));
+  assert.equal(page(store, first)?.id, version1);
+  assert.equal(page(store, first, version2)?.id, version2);
+  assert.deepEqual(versions(store, first).map(v => v.id), [version2, version1]);
+  assert.equal(getWork(store, running.id)?.interruption, 'stop');
+  assert.equal(finishWork(store, running, 'completed', null, 'stale'), 'cancelled');
+  assert.equal(getWork(store, queuedFeedback)?.status, 'cancelled');
+
+  const pending = store.transaction(() => requestSurface(store, first));
+  assert.throws(() => store.transaction(() => selectVersion(store, first, 999_999)), /Unknown surface version/);
+  assert.equal(page(store, first)?.id, version1);
+  assert.equal(getWork(store, pending)?.status, 'queued');
+
+  const withdrawnFeedback = queueFeedback(version1);
+  store.transaction(() => selectVersion(store, first, null));
+  assert.equal(page(store, first), undefined);
+  assert.equal(page(store, first, version1)?.id, version1);
+  assert.equal(page(store, first, version2)?.id, version2);
+  for (const id of [pending, withdrawnFeedback]) assert.equal(getWork(store, id)?.status, 'cancelled');
+  for (const id of [otherSurface, unrelated]) assert.equal(getWork(store, id)?.status, 'queued');
 });
 
 test('revision is atomic, rejects unchanged pages and preserves a concurrent local withdrawal', async t => {

@@ -4,7 +4,7 @@
 
 ## Evidence from development
 
-The demonstrations used synthetic records and disposable infrastructure. Real inference used local Qwen3 models through llama.cpp. Scripted providers gave deterministic coverage of failure cases. No external model credentials were required. Each entry below distinguishes the tested boundary from remaining acceptance work.
+The demonstrations used synthetic records and disposable infrastructure. We used local Qwen3 models through llama.cpp, then ran separately authorized OpenAI tests on synthetic data. Scripted providers gave deterministic coverage of failure cases. The default checks and CI require no model key. Each entry below distinguishes the tested boundary from remaining acceptance work.
 
 | Gate | What was exercised | Remaining check |
 | --- | --- | --- |
@@ -16,6 +16,26 @@ The demonstrations used synthetic records and disposable infrastructure. Real in
 | M3 · MCP | [Official SDK](../tests/http.test.ts) and [scope/reconnect tests](../tests/mcp.test.ts). Claude Code 2.1.353 connected over local HTTPS and used a read-only credential to retrieve a synthetic finding and its source. The inference backend for that client test was local Qwen3. [Pagination](https://github.com/qduc/rei2/actions/runs/50873595600) reconstructed a 56,003-byte observation, including a four-byte character across a page boundary, without inference. | Verify the intended assistant, its account, keys and reconnect behavior on the real domain. OAuth-only clients are outside this release. |
 | M4 · Canvas | [Chrome](../tests/browser.integration.ts) checked login, sandbox boundaries, network restrictions, navigation, feedback and browser diagnostics. [Canvas tests](../tests/canvas.test.ts) checked initial clearance, editing, stale versions, withdrawal and rollback. A local model authored its own HTML and a browser returned real interaction events over HTTPS. | Review generated pages for correctness on the chosen model and devices. No confidential inputs to executable frames. |
 | Rehearsal | [A joined test](../tests/rehearsal.integration.ts) passed from scripted mission through restart, isolated calculation, finding, private publication, feedback, revision and rollback. | Perform [the real host rehearsal](deployment.md#5-rehearse-before-authorizing-research) before a mission. M5 and M6 remain open. |
+
+### Hosted model checks
+
+We ran the file test twice through OpenAI. GPT-6 Luna used Chat Completions with reasoning disabled. GPT-6.1 Terra used [Responses](../tests/responses.test.ts) with medium reasoning effort, `store: false` and no hosted tools. Each identified `indigo 97` with evidence 1 and `sable 123` with evidence 2 after the change. With the read grant removed, neither produced an action or captured the third file. We checked the two digests, original tool results, answer citations and absence of the withheld value from the journal.
+
+Luna used 1,129 input and 110 output tokens. Terra used 1,119 input and 122 output tokens. Each settled all five requests. The [Terra profile](../deploy/terra.model.json) charged the local allowance 3,409 microdollars at conservative rates. Only the provider can establish the invoiced amount. The profile supplies no credentials or financial ceilings.
+
+### Terra after a reboot
+
+We installed [4ffbcf1](https://github.com/qduc/rei2/commit/4ffbcf150fb46c95f9c1bd5258cdeb24c7e387b9) on a disposable Ubuntu 24.04 VM. The isolated guest used a local TLS relay. A separate process held the OpenAI connection and matched each request's token counts to the ledger. The guest never received the API key.
+
+Terra chose to compare only correct runs in the next batch. It scheduled a five-minute wake, recovered that same queued item after an Ubuntu reboot and started once, 782 ms after its due time. It read the changed file and ran Python under rootless Docker through forced SSH with the new snapshot attached. It saved finding 1 citing file 2 and experiment 3.
+
+A separate MCP reader fetched the cited data and verified both digests. On rows 7–10, the two correct Iris runs were 44 and 45 ms, averaging 44.5 ms. The only correct Elm run was 94 ms. The model excluded incorrect sample 10 and stated the limits of the small sample. Its counts and means matched the independent calculation. Seven requests settled for 11,209 tokens and 30,343 microdollars at the test rates. None occurred during the idle interval. All twelve tables matched after decrypting and restoring the backup. This short trial tests a specific workflow. It does not establish reliability on a long research mission.
+
+### Terra's private page
+
+We restored the short trial and asked Terra to give a visitor an interactive way to explore the observations. It read the approved file again, requested a page and wrote the HTML, CSS and JavaScript. Its first version let a visitor filter ten samples by method and correctness. An authenticated Chromium session sent a keyboard selection through the private viewer. Rei2 received one `method_filter` event and reviewed the page without changing it.
+
+A local reviewer then asked to isolate samples 7–10 and flag methods with just one qualifying run. Terra revised the page, added a sample range filter and showed the correct-run comparison with a warning about Elm. It explained why sample 10 was excluded. We checked the original nine filter combinations at 360 and 1,100 pixels and all eighteen revised combinations at 360, 820 and 1,100 pixels. The rows, counts, means, correctness rates and scaled bars matched a separate calculation from the CSV. The empty subset showed no result. Authenticated previews generated no feedback. The revision followed an explicit observation from the reviewer.
 
 ### What survived restarts
 
@@ -65,7 +85,7 @@ A fifth run used that change. The worker started 739 ms after the scheduled time
 
 ### Applying changes safely
 
-- [Ubuntu CI](https://github.com/qduc/rei2/actions/runs/50988790673) and the separate local build of [d48b804](https://github.com/qduc/rei2/commit/d48b804b5c8eabacd4bfeb57ac931c0a6c5d0477) produced the same archive, SHA-256 `6ad314032a89445dfaccd13f660df15cf4c1bcecb2b485d2be94fcd45300e007`. CI passed 122 default and 12 integration tests. Local builds on Node 24.15.0 and 24.22.3 produced byte-identical runtime files. Both passed the default tests, the Chromium check and the packaged CLI startup check. Always use the checksum for the exact revision selected for deployment.
+- [Ubuntu CI](https://github.com/qduc/rei2/actions/runs/50991201038) and the separate local build of [4ffbcf1](https://github.com/qduc/rei2/commit/4ffbcf150fb46c95f9c1bd5258cdeb24c7e387b9) produced the same archive, SHA-256 `5599e8e0563c4cf6aa90aa271c88fb003a48061cf47a1ef06f980b2d9c09efb2`. CI passed 128 default and 12 integration tests. Local builds on Node 24.15.0 and 24.22.3 produced byte-identical runtime files. Both passed the default tests, the Chromium check and the packaged CLI startup check. Always use the checksum for the exact revision selected for deployment.
 - A [metered test](../tests/metered.test.ts) checked TLS, authentication, reservation before dispatch, output limits and an explicit reasoning effort against a local provider. The [adapter test](../tests/model.test.ts) checked that the option also reaches a request with tools and is absent by default. Check the actual model with synthetic data before authorizing research.
 - An [earlier installation rehearsal](https://github.com/qduc/rei2/actions/runs/50890308503) also checked installer refusal during startup and active service, preservation of a UTF-8 byte order mark and exact reconstruction of a 98,310-byte work result through MCP.
 - A cold boot showed that the rootless Docker socket could appear before the engine accepted jobs. The optional [startup probe](../deploy/preflight.conf) tests a real job. CI removed the SSH host pin, confirmed startup failed with one paused item and zero model calls, then restored the pin and completed a calculation under systemd.

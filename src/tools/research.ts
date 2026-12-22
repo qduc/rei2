@@ -28,6 +28,13 @@ function fragment(label: string, text: string, limit: number, start = 0) {
   return { output: label + ' nextOffset=' + (start + part.length) + '\n' + part };
 }
 
+function listPage(label: string, rows: unknown[], input: { before?: number; offset?: number }, limit: number) {
+  if (input.before && !rows.length) {
+    label += ' (searched only IDs below ' + input.before + '). Omit before to include newer records.';
+  }
+  return fragment(label, JSON.stringify(rows), limit, input.offset);
+}
+
 export function researchTools(ctx: Context): Tool[] {
   const { store, work } = ctx;
   const { limits, readRoot } = store.config;
@@ -59,7 +66,7 @@ export function researchTools(ctx: Context): Tool[] {
       })),
     tool(ctx, 'find_evidence', 'List recent evidence or search by text. Continue with offset=nextOffset. Pass the last ID as before for older results.',
       z.strictObject({ query: z.string().max(200).optional(), before: id.optional(), offset }), async input =>
-        fragment('Evidence list', JSON.stringify(listEvidence(store, input.query, input.before)), limits.toolBytes, input.offset)),
+        listPage('Evidence list', listEvidence(store, input.query, input.before), input, limits.toolBytes)),
     tool(ctx, 'read_evidence', 'Read a retained observation by ID. Set part to source for provenance and experiment code. Continue with offset=nextOffset.',
       z.strictObject({ id, part: z.enum(['content', 'source']).optional(), offset }), async input => {
         const { kind, id, content, ...metadata } = evidence(store, input.id);
@@ -68,7 +75,7 @@ export function researchTools(ctx: Context): Tool[] {
       }),
     tool(ctx, 'list_findings', 'Recall candidate claims, caveats and source IDs. Continue with offset=nextOffset. Pass the last ID as before for older findings.',
       z.strictObject({ before: id.optional(), offset }), async input =>
-        fragment('Candidate findings', JSON.stringify(findings(store, input.before, 5)), limits.toolBytes, input.offset)),
+        listPage('Candidate findings', findings(store, input.before, 5), input, limits.toolBytes)),
     tool(ctx, 'record_finding', 'Record a candidate claim with its limitations and supporting evidence IDs for review.',
       z.strictObject({ claim: z.string().trim().min(1).max(2000), caveats: z.string().trim().min(1).max(1500),
         sources: z.array(id).min(1).max(16) }), async input => ({

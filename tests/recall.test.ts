@@ -51,7 +51,7 @@ test('recall tools paginate UTF-8 evidence and findings within the byte limit', 
   assert.ok(readEvidence);
   assert.ok(listFindings);
 
-  async function readPages(name: 'read_evidence' | 'list_findings' | 'find_evidence', initial: Record<string, unknown>) {
+  async function readPages(name: 'read_evidence' | 'list_findings' | 'find_evidence', initial: Record<string, unknown>, headers: string[] = []) {
     const tool = byName.get(name);
     assert.ok(tool);
     let input = initial;
@@ -69,6 +69,7 @@ test('recall tools paginate UTF-8 evidence and findings within the byte limit', 
       const newline = result.output.indexOf('\n');
       assert.ok(newline >= 0, 'each recall page has a header line');
       const header = result.output.slice(0, newline);
+      headers.push(header);
       pieces.push(result.output.slice(newline + 1));
       pages++;
       assert.ok(pages < 12, 'recall should finish within 12 pages');
@@ -84,15 +85,29 @@ test('recall tools paginate UTF-8 evidence and findings within the byte limit', 
   assert.deepEqual(sourceRecord.source, { script, target: 'docker' });
   const contentText = await readPages('read_evidence', { id: evidenceId });
   assert.equal(contentText, content);
-  const recent = await readPages('find_evidence', { query: 'trial' });
+  const recentHeaders: string[] = [];
+  const recent = await readPages('find_evidence', { query: 'trial' }, recentHeaders);
   assert.deepEqual(JSON.parse(recent), listEvidence(store, 'trial').map(row => ({ ...row })));
+  assert.ok(recentHeaders.every(header => !/omit before/i.test(header)));
   const earlier = await readPages('find_evidence', { query: 'trial', before: noteId });
   assert.deepEqual(JSON.parse(earlier).map((row: { id: number }) => row.id), [evidenceId]);
-  const findingsJson = await readPages('list_findings', {});
+  const noEvidenceBeforeHeaders: string[] = [];
+  const noEvidenceBefore = await readPages('find_evidence', { query: 'trial', before: 1 }, noEvidenceBeforeHeaders);
+  assert.deepEqual(JSON.parse(noEvidenceBefore), []);
+  assert.match(noEvidenceBeforeHeaders[0] ?? '', /IDs below 1/i);
+  assert.match(noEvidenceBeforeHeaders[0] ?? '', /omit before/i);
+  const findingsHeaders: string[] = [];
+  const findingsJson = await readPages('list_findings', {}, findingsHeaders);
   assert.deepEqual(JSON.parse(findingsJson).map((row: { claim: string }) => row.claim),
     ['Newer candidate', 'Older candidate']);
+  assert.ok(findingsHeaders.every(header => !/omit before/i.test(header)));
   const olderOnly = await readPages('list_findings', { before: 2 });
   assert.deepEqual(JSON.parse(olderOnly).map((row: { claim: string }) => row.claim), ['Older candidate']);
+  const noFindingsBeforeHeaders: string[] = [];
+  const noFindingsBefore = await readPages('list_findings', { before: 1 }, noFindingsBeforeHeaders);
+  assert.deepEqual(JSON.parse(noFindingsBefore), []);
+  assert.match(noFindingsBeforeHeaders[0] ?? '', /IDs below 1/i);
+  assert.match(noFindingsBeforeHeaders[0] ?? '', /omit before/i);
 
   finishWork(store, work, 'completed', null, null);
   const once = startWork(store, 'One shot');

@@ -102,7 +102,7 @@ The iframe has an opaque origin, no same-origin privileges, no top-level navigat
 
 ## Alerts, failures and accounting
 
-Use `systemctl is-active rei2.service` for the process and `/healthz` for public liveness. Poll `sudo rei2 health` through a trusted host monitor. An exit status of 0 means there are no current warnings, 2 means a warning is active and 1 means the check failed. The worker writes redacted JSON events to the journal on completion and changes in health. It sends no remote alerts by itself.
+Use `systemctl is-active rei2.service` for the process and `/healthz` for public liveness. Poll `sudo rei2 health` through a trusted host monitor. An exit status of 0 means there are no current warnings, 2 means a warning is active and 1 means the check failed. The worker writes redacted JSON events to the journal on completion and changes in health. These notifications are best effort. If stdout disconnects or backs up, the service tries stderr. It can drop notifications when neither stream is writable. SQLite retains the receipts. Check the journal after a log transport failure and use `status`, `health` and `audit` independently. The worker sends no remote alerts by itself.
 
 ```sh
 sudo journalctl -u rei2.service --since '1 hour ago' --no-pager

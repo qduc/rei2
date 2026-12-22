@@ -26,9 +26,21 @@ The demonstrations used synthetic records and disposable infrastructure. Real in
 - In a [persistent 503 outage](../tests/outage.test.ts), the worker scheduled a delayed retry and parked the item after the second failure. Both attempts remained charged at the upper bound across restarts.
 - A disposable Ubuntu 24.04.5 VM installed [release 3ecf231](https://github.com/qduc/rei2/commit/3ecf231e049ddf66b09b024eaacfd61558a42ef9). A scripted provider requested a four-minute wake. The host rebooted with a changed input. The queue survived and work started once, 771 ms after its due time. Five calls settled and both observations verified. The installed backup command encrypted the state with age. Restoring into an empty directory preserved the observations and charges and left dispatch stopped. Timing will depend on the host and load.
 
+### Eight-hour wake trials
+
+The workers used local inference and synthetic CSV files. Each model was asked to revisit the file when a second batch became available. The host replaced the file while the worker slept. We compared the wake receipt, attempt timestamp, file bytes and provider ledger after recovery. An unattended wake and a correct answer are separate checks.
+
+| Build | Restart | Wake due in UTC on Dec 22 | Start delay | Requests before / after wake | Total tokens | Observed result |
+| --- | --- | --- | ---: | ---: | ---: | --- |
+| [e2091d5](https://github.com/qduc/rei2/commit/e2091d5) | Worker process | 00:47:41.159 | 134 ms | 5 / 3 | 11,500 | Qwen3-1.7B captured the updated file. Its answer promised a calculation and omitted both means. |
+
+The first worker needed a reminder to actually schedule its chosen comparison. The two group means on the updated file were independently checked at 231 ms and 431 ms. Crossing UTC midnight reset the daily counter to 4,866 tokens. All 11,500 remained charged to the trial. After the result was saved, the process was found stopped. The original error was unavailable.
+
+In a separate [log disconnection test](../tests/log-pipe.test.ts), closing the reader of stdout caused the earlier CLI to exit with `EPIPE`. This could interrupt the next dispatch. The fixed service handles a failed log write independently of database writes. With stdout disconnected it sent completion events to stderr. With both pipes disconnected it kept processing. In an additional three-message check, each item finished once and all three requests settled in both cases.
+
 ### Applying changes safely
 
-- [Ubuntu CI](https://github.com/qduc/rei2/actions/runs/50924052684) and the separate local build of [f4d0720](https://github.com/qduc/rei2/commit/f4d0720321ae8747cec2ed84a02533850ca68c2e) produced the same archive, SHA-256 `ce858ae540801f923316038d7283d3bcd71f8f4beb45f6ae5a22f0f174c6bafa`. CI passed 114 default and 11 integration tests. Local builds on Node 24.15.0 and 24.22.3 produced byte-identical runtime files. Both passed the default tests, the Chromium check and the packaged CLI startup check. Always use the checksum for the exact revision selected for deployment.
+- [Ubuntu CI](https://github.com/qduc/rei2/actions/runs/50926110565) and the separate local build of [4715c62](https://github.com/qduc/rei2/commit/4715c62755fd1675e39ba72bc041076e18d2a602) produced the same archive, SHA-256 `0f25770564f54ad748a1dcebbad27a9746f564ed46f1f5147894b1b04fca5938`. CI passed 115 default and 11 integration tests. Local builds on Node 24.15.0 and 24.22.3 produced byte-identical runtime files. Both passed the default tests, the Chromium check and the packaged CLI startup check. Always use the checksum for the exact revision selected for deployment.
 - An [earlier installation rehearsal](https://github.com/qduc/rei2/actions/runs/50890308503) also checked installer refusal during startup and active service, preservation of a UTF-8 byte order mark and exact reconstruction of a 98,310-byte work result through MCP.
 - A cold boot showed that the rootless Docker socket could appear before the engine accepted jobs. The optional [startup probe](../deploy/preflight.conf) tests a real job. CI removed the SSH host pin, confirmed startup failed with one paused item and zero model calls, then restored the pin and completed a calculation under systemd.
 - Revoking a canvas file clearance while work is queued now [blocks that design](../tests/canvas.test.ts) on restart before any new model call. Explicit local approval of the retained snapshot still works.
@@ -102,6 +114,10 @@ Two fresh selections triggered an automatic review. The model inserted a `//` co
 A numeric click records the choice but leaves the observed problem unstated. The [local review command](https://github.com/qduc/rei2/commit/7f840756bee257eabd163ab9a4a6709f9870d87d) lets the operator report a problem with one active version. It cannot send arbitrary text from a visitor or grant a new capability. The [tests](../tests/review-cli.test.ts) also cover a report submitted while paused.
 
 We restored the snapshot taken after the two interactions with version 2. The previous queued review was blocked during restore. An operator reported that Iris and Yes together displayed eight bars instead of four and that the menus had no labels. A repeated submission while stopped returned the same work ID. The model then tried to combine the conditions but supplied eight extra leading spaces. It repeated a rejected edit. The worker blocked the turn after three model requests, keeping version 2 active. The error hint for whitespace used to disappear for snippets longer than 140 characters.
+
+The [next build](https://github.com/qduc/rei2/commit/4715c62755fd1675e39ba72bc041076e18d2a602) identified the exact number of extra spaces for all three recorded calls. We repeated the report from the same snapshot with a fresh trial deadline. The model ignored the hint. An additional report described the accidental indentation and an undeclared variable in the proposed edit. The model repeated it again. The two turns stopped after two calls each with all usage settled. Chromium confirmed that the filter error remained. An MCP reader independently verified the original evidence and calculation.
+
+**Operator takeaway** · Check a generated explanation against its sources. Reproduce wrong results in a preview, then use [withdrawal, rollback or disable](operations.md#private-pages) when a page is misleading. A report can help the model diagnose a problem. It cannot ensure a correction.
 
 ## What the checks exposed
 

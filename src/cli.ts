@@ -17,6 +17,30 @@ process.umask(0o077);
 
 const print = (value: unknown) => process.stdout.write(JSON.stringify(value) + '\n');
 
+// Service logs are notifications. SQLite owns the receipts. A disconnected
+// journal or a slow reader must not interrupt the next item or buffer forever.
+function serviceLogger() {
+  const out = process.stdout;
+  const fallback = process.stderr;
+  let primary = true;
+  let secondary = true;
+  out.on('error', () => { primary = false; });
+  fallback.on('error', () => { secondary = false; });
+  const warn = (line: string) => {
+    if (secondary && fallback.writable && !fallback.writableNeedDrain) fallback.write(line);
+  };
+  return (value: unknown) => {
+    const line = JSON.stringify(value) + '\n';
+    if (!primary || !out.writable || out.writableNeedDrain) return warn(line);
+    out.write(line, error => {
+      if (error) {
+        primary = false;
+        warn(line);
+      }
+    });
+  };
+}
+
 async function input() {
   try { return z.strictObject({ instruction }).parse(JSON.parse((await readBytes(process.stdin, 64_000)).toString())).instruction; }
   catch { throw new InputError('Expected a JSON instruction on stdin'); }
@@ -47,10 +71,11 @@ async function main() {
       }
       case 'serve': {
         store.acquireWorker();
+        const log = serviceLogger();
         const close = await startHttp(store);
         try {
-          print({ event: 'ready', revision, http: !!close });
-          await worker(store, stop.signal, print);
+          log({ event: 'ready', revision, http: !!close });
+          await worker(store, stop.signal, log);
         } finally { await close?.(); }
         break;
       }

@@ -9,21 +9,86 @@ import { Store } from '../src/state/db.ts';
 import { command, startWork } from '../src/state/work.ts';
 import { answer, call, provider } from './helpers/provider.ts';
 
-function fixture(t: { after(fn: () => void): void }, providerUrl: string) {
+function fixture(t: { after(fn: () => void): void }, providerUrl: string,
+  options: { limits?: Record<string, number>; http?: { origin: string; frameOrigin: string; canvasFiles: string[] }; trialEndsAt?: string } = {}) {
   const base = mkdtempSync(join(tmpdir(), 'rei2-research-'));
   const stateDir = join(base, 'state');
   const readRoot = join(base, 'input');
   mkdirSync(readRoot, { mode: 0o700 });
   writeFileSync(join(readRoot, 'rows.csv'), 'name,value\nexample,7\n');
   const config = configSchema.parse({
-    stateDir, readRoot, trialEndsAt: '2099-01-01T00:00:00.000Z',
+    stateDir, readRoot, trialEndsAt: options.trialEndsAt ?? '2099-01-01T00:00:00.000Z',
+    ...(options.http ? { http: options.http } : {}),
     model: { url: providerUrl, name: 'fixture', contextTokens: 8192, maxOutputTokens: 512,
       pricing: { kind: 'local' } },
-    limits: { minWakeSeconds: 1, turnMs: 30_000, requestMs: 5_000 },
+    limits: { minWakeSeconds: 1, turnMs: 30_000, requestMs: 5_000, ...options.limits },
   });
   t.after(() => rmSync(base, { recursive: true, force: true }));
   return config;
 }
+
+test('tool advertising follows the autonomous wake limit', async t => {
+  const fixtureServer = await provider((_body, index) => {
+    if (index === 0) return call('read_file', { path: 'rows.csv' }, 'advertise-read');
+    if (index === 1) return call('schedule_wake', { seconds: 120, reason: 'Continue the review' }, 'advertise-wake');
+    return answer('The visit is complete.');
+  });
+  t.after(() => fixtureServer.close());
+  const config = fixture(t, fixtureServer.url, {
+    limits: { maxConsecutiveWakes: 1 },
+    http: { origin: 'https://rei.example', frameOrigin: 'https://frame.example.net', canvasFiles: ['rows.csv'] },
+  });
+  const store = new Store(config);
+  t.after(() => store.close());
+  store.acquireWorker();
+  command(store, 'local', { type: 'mission', text: 'Review rows.csv and preserve a useful observation.' }, 'advertising-limit');
+  const signal = new AbortController().signal;
+  const first = startWork(store);
+  assert.ok(first);
+  assert.equal((await executeWork(store, first, signal)).state, 'completed');
+  const firstRequest = fixtureServer.requests[0]!;
+  const firstNames = firstRequest.tools?.map(tool => tool.function.name) ?? [];
+  assert.ok(firstNames.includes('schedule_wake'));
+  assert.ok(firstNames.includes('request_surface'));
+  assert.match(firstRequest.messages.find(m => m.role === 'system')!.content!, /schedule_wake/);
+
+  store.run("UPDATE work SET due=0 WHERE kind='wake'");
+  const child = startWork(store);
+  assert.ok(child);
+  assert.equal(child.depth, 1);
+  assert.equal((await executeWork(store, child, signal)).state, 'completed');
+  const childRequest = fixtureServer.requests.at(-1)!;
+  const childNames = childRequest.tools?.map(tool => tool.function.name) ?? [];
+  assert.ok(!childNames.includes('schedule_wake'));
+  assert.ok(!childNames.includes('request_surface'));
+  assert.ok(childNames.includes('read_file'));
+  assert.ok(childNames.includes('record_finding'));
+  assert.doesNotMatch(childRequest.messages.find(m => m.role === 'system')!.content!, /schedule_wake/);
+});
+
+test('a trial ending before the minimum wake delay does not offer scheduling', async t => {
+  const fixtureServer = await provider(() => answer('I will finish with the available evidence.'));
+  t.after(() => fixtureServer.close());
+  const config = fixture(t, fixtureServer.url, {
+    trialEndsAt: new Date(Date.now() + 120_000).toISOString(),
+    limits: { minWakeSeconds: 3600 },
+    http: { origin: 'https://rei.example', frameOrigin: 'https://frame.example.net', canvasFiles: ['rows.csv'] },
+  });
+  const store = new Store(config);
+  t.after(() => store.close());
+  store.acquireWorker();
+  command(store, 'local', { type: 'mission', text: 'Review rows.csv and preserve a useful observation.' }, 'advertising-trial');
+  const work = startWork(store);
+  assert.ok(work);
+  assert.equal((await executeWork(store, work, new AbortController().signal)).state, 'completed');
+  const request = fixtureServer.requests[0]!;
+  const names = request.tools?.map(tool => tool.function.name) ?? [];
+  assert.ok(!names.includes('schedule_wake'));
+  assert.ok(names.includes('read_file'));
+  assert.ok(names.includes('record_finding'));
+  assert.ok(names.includes('request_surface'));
+  assert.doesNotMatch(request.messages.find(m => m.role === 'system')!.content!, /schedule_wake/);
+});
 
 test('research work records evidence, finding, wake, and history across reopen', async t => {
   let wakeAskedAt = 0;

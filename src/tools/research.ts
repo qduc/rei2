@@ -45,8 +45,11 @@ export function researchTools(ctx: Context): Tool[] {
       }));
   }
   if (work.kind === 'once') return tools;
+  const canFollowUp = work.depth < limits.maxConsecutiveWakes;
   if (store.config.fetchHosts.length) tools.push(fetchTool(ctx, store.config.fetchHosts));
-  if (readRoot && store.config.http?.frameOrigin && store.config.http.canvasFiles.length) tools.push(designTool(ctx));
+  if (canFollowUp && readRoot && store.config.http?.frameOrigin && store.config.http.canvasFiles.length) {
+    tools.push(designTool(ctx));
+  }
   if (store.config.execution) tools.push(experimentTool(ctx, store.config.execution));
 
   tools.push(
@@ -78,6 +81,11 @@ export function researchTools(ctx: Context): Tool[] {
           return 'Candidate finding #' + row.lastInsertRowid;
         },
       })),
+  );
+  // Hide scheduling if even the minimum delay would miss the deadline. Recheck at commit.
+  const end = store.config.trialEndsAt;
+  if (!canFollowUp || !end || Date.now() + limits.minWakeSeconds * 1000 >= Date.parse(end)) return tools;
+  tools.push(
     tool(ctx, 'schedule_wake', 'Queue one later follow-up without advancing time in the current turn. Give the delay in seconds, a reason and next question.',
       z.strictObject({ seconds: z.int().min(limits.minWakeSeconds).max(2_592_000),
         reason: z.string().trim().min(1).max(1000) }), async input => ({
@@ -89,7 +97,7 @@ export function researchTools(ctx: Context): Tool[] {
             throw new InputError('Cannot repeat a wake without a new observation');
           }
           const due = Date.now() + input.seconds * 1000;
-          if (due >= Date.parse(store.config.trialEndsAt!)) throw new InputError('Wake outside the trial');
+          if (due >= Date.parse(end)) throw new InputError('Wake outside the trial');
           enqueue(store, 'wake', input.reason, due, work);
           return 'Next wake at ' + new Date(due).toISOString() +
             '. The current turn is still running now. Save any remaining progress and finish this turn. ' +

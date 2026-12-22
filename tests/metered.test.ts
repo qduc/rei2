@@ -62,7 +62,8 @@ test('metered once reserves the full window over verified TLS, settles usage, th
   await writeFile(configPath, JSON.stringify({
     stateDir,
     model: { url: `https://127.0.0.1:${address.port}/v1/chat/completions`, name: 'fixture-model', contextTokens: 8192,
-      maxOutputTokens: 512, tokenField: 'max_completion_tokens', pricing: { kind: 'metered', inputUsdPerMillion: 1, outputUsdPerMillion: 4 } },
+      maxOutputTokens: 512, tokenField: 'max_completion_tokens', reasoningEffort: 'none',
+      pricing: { kind: 'metered', inputUsdPerMillion: 1, outputUsdPerMillion: 4 } },
     trialEndsAt: '2099-01-01T00:00:00.000Z',
     limits: { requestMs: 5000, turnMs: 10000, dailyTokens: 100000, trialTokens: 100000, runMicros: 10240, dayMicros: 10240, trialMicros: 10240 },
   }));
@@ -74,6 +75,7 @@ test('metered once reserves the full window over verified TLS, settles usage, th
   assert.deepEqual(reservations, [{ input: 8192, output: 512, micros: 10240, settled: 0 }]);
   assert.equal(requests[0]?.authorization, `Bearer ${token}`);
   assert.equal(requests[0]?.body.max_completion_tokens, 512);
+  assert.equal(requests[0]?.body.reasoning_effort, 'none');
   assert.equal('max_tokens' in (requests[0]?.body ?? {}), false);
   const db = new DatabaseSync(join(stateDir, 'rei2.sqlite'), { readOnly: true });
   try {
@@ -81,6 +83,9 @@ test('metered once reserves the full window over verified TLS, settles usage, th
     assert.deepEqual(charges.map(row => ({ ...row })), [{ micros: 30, settled: 1 }]);
     const events = db.prepare('SELECT type,body FROM events').all() as Array<{ type: string; body: string }>;
     assert.equal(JSON.stringify(events).includes(token), false);
+    const attempt = JSON.parse(events.find(event => event.type === 'attempt_started')!.body);
+    assert.equal(attempt.model.reasoningEffort, 'none');
+    assert.equal(attempt.model.tokenField, 'max_completion_tokens');
   } finally { db.close(); }
   const second = await runOnce(configPath, credentials, cert);
   assert.equal(second.code, 1);

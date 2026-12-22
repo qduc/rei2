@@ -32,6 +32,7 @@ test('maps assistant text and settles provider usage', async () => {
   try {
     const model = createModel(config(fixture.url), undefined, () => usage => settlements.push(usage));
     const output = await events(model);
+    assert.equal(Object.hasOwn(fixture.requests[0], 'reasoning_effort'), false);
     assert.deepEqual(output.map(event => event.type), ['usage', 'item', 'done']);
     assert.deepEqual(output[0], { type: 'usage', usage: { inputTokens: 10, outputTokens: 5, cachedInputTokens: 0 } });
     assert.deepEqual(output[1], { type: 'item', item: {
@@ -65,6 +66,32 @@ test('maps tool calls and sends the tool schema', async () => {
     const last = output.at(-1);
     assert.equal(last?.type, 'done');
     if (last?.type === 'done') assert.equal(last.stopReason, 'tool_use');
+  } finally { await fixture.close(); }
+});
+
+test('sends configured reasoning effort on buffered function calls', async () => {
+  const fixture = await provider(() => call('lookup', { key: 'v' }, 'call-effort'));
+  try {
+    const configured = configSchema.parse({
+      stateDir: '/tmp/example',
+      model: {
+        url: fixture.url, name: 'fixture', contextTokens: 8192,
+        maxOutputTokens: 512, tokenField: 'max_completion_tokens',
+        reasoningEffort: 'none', pricing: { kind: 'local' },
+      },
+    });
+    const model = createModel(configured, undefined, () => () => {});
+    await events(model, request([], [{
+      name: 'lookup', description: 'Find a value', inputSchema: { type: 'object', properties: { key: { type: 'string' } } },
+    }]));
+
+    const [body] = fixture.requests;
+    assert.ok(body);
+    assert.equal(body.reasoning_effort, 'none');
+    assert.equal(body.max_completion_tokens, 512);
+    assert.equal(body.stream, false);
+    assert.equal(body.tools?.[0]?.type, 'function');
+    assert.equal(body.tools?.[0]?.function.name, 'lookup');
   } finally { await fixture.close(); }
 });
 

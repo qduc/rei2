@@ -75,7 +75,9 @@ See the [example](../deploy/config.example.json) and [validated schema](../src/c
 
 Use a Chat Completions endpoint supporting function tools, stable call IDs and prompt/completion usage. Set the actual context size and maximum output. A local endpoint must be on loopback. A remote endpoint requires HTTPS, a scoped `model` key, explicit pricing and nonzero financial ceilings. Set `tokenField` to `max_completion_tokens` for providers that require it. Keys belong in the systemd credential files. The JSON must contain no secret tokens.
 
-For metered use, the following numbers demonstrate units only. Replace all values with the model's maximum applicable prices and the approved ceilings. Include any reasoning tokens billed as output. Leave the provider disabled if the charging method cannot be bounded this way.
+Only set `model.reasoningEffort` when the provider supports `reasoning_effort`. Omitting it leaves the provider's default in effect. For [OpenAI GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna/) function calls, use `https://api.openai.com/v1/chat/completions`, `name` set to `gpt-6-luna`, `tokenField` set to `max_completion_tokens` and `reasoningEffort` set to `none`. Verify support and pricing again before activating a trial. The audit record includes both options.
+
+For metered use, the following numbers demonstrate units only. Replace all values with the model's maximum applicable prices and the approved ceilings. Include any cache write premiums in the input rate and any reasoning tokens billed as output. Leave the provider disabled if the charging method cannot be bounded this way.
 
 ```json
 {

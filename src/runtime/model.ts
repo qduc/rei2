@@ -92,6 +92,7 @@ export function createModel(config: Config, key: string | undefined, reserve: Re
       }));
       const body = JSON.stringify({
         model: model.name, messages: chatMessages(request), stream: false,
+        reasoning_effort: model.reasoningEffort,
         [model.tokenField]: Math.min(request.maxOutputTokens ?? model.maxOutputTokens, model.maxOutputTokens),
         ...(tools.length ? { tools } : {}),
       });

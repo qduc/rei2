@@ -5,6 +5,18 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { checkPaths, configSchema } from '../src/config.ts';
 
+test('reasoning effort defaults to omission and rejects arbitrary values', () => {
+  const base = {
+    stateDir: '/tmp/example',
+    model: { name: 'fixture', contextTokens: 8192, pricing: { kind: 'local' }, url: 'http://localhost:1234/' },
+  };
+  const parsed = configSchema.parse(base);
+  assert.equal(Object.hasOwn(parsed.model, 'reasoningEffort'), false);
+  assert.throws(() => configSchema.parse({
+    ...base, model: { ...base.model, reasoningEffort: 'bogus' },
+  }));
+});
+
 test('file grants cannot include state, credentials, the config or runner identity', t => {
   const dir = mkdtempSync(join(tmpdir(), 'rei2-config-'));
   t.after(() => rmSync(dir, { force: true, recursive: true }));

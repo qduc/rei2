@@ -13,6 +13,7 @@ const model = z.strictObject({
   maxOutputTokens: small(100_000).default(1024),
   maxRequestBytes: small(8_000_000).default(128_000),
   tokenField: z.enum(['max_tokens', 'max_completion_tokens']).default('max_tokens'),
+  reasoningEffort: z.enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']).optional(),
   pricing: z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.literal('local') }),
     z.strictObject({

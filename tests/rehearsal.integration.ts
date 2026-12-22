@@ -119,11 +119,15 @@ test('experiment reports missing input, then succeeds with an explicitly attache
       case 0: return call('read_file', { path: 'rows.csv' }, 'capture-rows');
       case 1: return call('experiment', { python: `open('rows.csv').read()` }, 'missing-snapshot');
       case 2: return call('experiment', {
+        evidenceId: 1, python: `import os
+open(os.path.join(os.environ['REI_INPUT'], 'rows.csv')).read()`,
+      }, 'snapshot-as-directory');
+      case 3: return call('experiment', {
         evidenceId: 1,
         python: `import os
 print(open(os.environ['REI_INPUT']).read().splitlines()[1].split(',')[1])`,
       }, 'attached-snapshot');
-      case 3: return answer('The attached snapshot produced value 7.');
+      case 4: return answer('The attached snapshot produced value 7.');
       default: throw new Error('Unexpected model request');
     }
   });
@@ -148,13 +152,19 @@ print(open(os.environ['REI_INPUT']).read().splitlines()[1].split(',')[1])`,
   assert.equal((await executeWork(store, work, new AbortController().signal)).state, 'completed');
   const receipts = store.all<{result: string}>(
     "SELECT result FROM actions WHERE work=? AND name='experiment' ORDER BY id", work.id);
-  assert.equal(receipts.length, 2);
-  const [missing, attached] = receipts.map(row => JSON.parse(row.result) as {output: string});
+  assert.equal(receipts.length, 3);
+  const [missing, directory, attached] = receipts.map(row => JSON.parse(row.result) as {output: string});
   assert.match(missing.output, /No evidence snapshot attached/);
   assert.match(missing.output, /evidenceId/);
   assert.match(missing.output, /REI_INPUT/);
   const failed = JSON.parse(missing.output.split('\n').at(-1)!);
   assert.equal(failed.exitCode, 1);
+  assert.match(directory.output, /Attached evidence #1/);
+  assert.match(directory.output, /complete path to one file/);
+  assert.match(directory.output, /open\(os\.environ\["REI_INPUT"\]\)/);
+  const wrongPath = JSON.parse(directory.output.split('\n').at(-1)!);
+  assert.equal(wrongPath.exitCode, 1);
+  assert.match(wrongPath.stderr, /NotADirectoryError/);
   assert.match(attached.output, /Attached evidence #1/);
   const report = JSON.parse(attached.output.split('\n').at(-1)!);
   assert.equal(report.exitCode, 0);
@@ -163,9 +173,10 @@ print(open(os.environ['REI_INPUT']).read().splitlines()[1].split(',')[1])`,
     { id: 1, kind: 'file' },
     { id: 2, kind: 'experiment', inputEvidenceId: null },
     { id: 3, kind: 'experiment', inputEvidenceId: 1 },
+    { id: 4, kind: 'experiment', inputEvidenceId: 1 },
   ]);
   const stored = store.all<{content: string}>("SELECT content FROM evidence WHERE kind='experiment' AND work=? ORDER BY id", work.id)
     .map(row => JSON.parse(row.content));
-  assert.deepEqual(stored, [failed, report]);
+  assert.deepEqual(stored, [failed, wrongPath, report]);
   assert.match(failed.stderr, /FileNotFoundError.*rows\.csv/);
 });

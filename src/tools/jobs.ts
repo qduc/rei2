@@ -183,9 +183,12 @@ export function experimentTool(ctx: Context, target: Execution) {
       const lines = [attachment];
       if (result.exitCode !== 0) {
         lines.push('Experiment failed. Check stderr before drawing conclusions.');
-        if (target.allowEvidence && !item) {
+        if (target.allowEvidence) {
           const read = language === 'python' ? 'import os and open(os.environ["REI_INPUT"])' : 'read "$REI_INPUT"';
-          lines.push('Host files are unavailable. To use saved data, pass evidenceId and ' + read + '.');
+          if (!item) lines.push('Host files are unavailable. To use saved data, pass evidenceId and ' + read + '.');
+          else if (/FileNotFoundError|NotADirectoryError|No such file|Not a directory/i.test(result.stderr)) {
+            lines.push('REI_INPUT is the complete path to one file. Use ' + read + ' without appending a filename.');
+          }
         }
       }
       const output = [...lines, content].join('\n');

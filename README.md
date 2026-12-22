@@ -18,6 +18,8 @@ npm run check
 node dist/cli.js --help
 ```
 
+For a hosted rehearsal, see the [GPT-6.1 Terra configuration](docs/deployment.md#openai-responses). It uses OpenAI Responses with storage disabled and function calls mediated by Rei2. The model file contains no credential or spending allowance.
+
 For one real turn, start a tool-capable local Chat Completions endpoint. Adjust the URL, model name, context and output limit to its actual contract. This example uses `jq` and a fresh private directory.
 
 ```sh
@@ -41,7 +43,7 @@ Change the winner and repeat. Each successful read should have a distinct eviden
 
 | Component | Responsibility |
 | --- | --- |
-| [Runtime](src/runtime/turn.ts) | Uses the [same published engine as Term2](docs/term2-audit.md) with a bounded Chat Completions adapter. Runs headlessly with explicit permissions. |
+| [Runtime](src/runtime/turn.ts) | Uses the [same published engine as Term2](docs/term2-audit.md) with bounded Responses and Chat Completions adapters. Runs headlessly with explicit permissions. |
 | [Worker](src/worker.ts) | Claims one eligible item, accepts durable events, checks interruptions and waits without inference between tasks. |
 | [State](src/state) | Keeps missions, questions, evidence, findings, work, publications and usage in private SQLite. |
 | [Tools](src/tools) | Read approved files, retrieve allowed HTTPS sources, run offline experiments, retain observations and choose when to wake. |

@@ -1,6 +1,6 @@
 # Source attribution
 
-The model and tool integration in Rei2 adapts the behavior of the [Term2 Chat Completions adapter, tool execution and output limits](docs/term2-audit.md), from revision `77d2c0cc800e7ec69c0092eb0465f92568fcb466`. The published agent core is a separate dependency. See the lockfile for exact package versions.
+The model and tool integration in Rei2 adapts the behavior of the [Term2 Chat Completions and Responses adapters, tool execution and output limits](docs/term2-audit.md), from revision `77d2c0cc800e7ec69c0092eb0465f92568fcb466`. The published agent core is a separate dependency. See the lockfile for exact package versions.
 
 ## Term2
 

@@ -187,4 +187,4 @@ With a dedicated, preloaded [runner](runner.md) and an SSH daemon available, set
 
 ## Release decisions
 
-The [original plan](build-plan.md) supplies the acceptance criteria. This first implementation supports one Chat Completions dialect, bounded text artifacts stored transactionally in SQLite, and self-contained pages. It has no unrestricted shell, login automation, public publishing or self-modification. A separate VPS, provider contract, backup destination, assistant authorization and mission approval remain operator decisions.
+The [original plan](build-plan.md) supplies the acceptance criteria. This first implementation supports OpenAI Responses and a Chat Completions dialect, bounded text artifacts stored transactionally in SQLite, and self-contained pages. It has no unrestricted shell, login automation, public publishing or self-modification. A separate VPS, provider contract, backup destination, assistant authorization and mission approval remain operator decisions.

@@ -1,9 +1,23 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { checkPaths, configSchema } from '../src/config.ts';
+import { cost } from '../src/state/ledger.ts';
+
+test('the Terra profile selects Responses without granting a trial or funds', () => {
+  const base = JSON.parse(readFileSync(new URL('../deploy/config.example.json', import.meta.url), 'utf8'));
+  const model = JSON.parse(readFileSync(new URL('../deploy/terra.model.json', import.meta.url), 'utf8'));
+  const cfg = configSchema.parse({ ...base, model });
+  assert.equal(cfg.model.name, 'gpt-6.1-terra');
+  assert.equal(cfg.model.api, 'responses');
+  assert.equal(cfg.model.url, 'https://api.openai.com/v1/responses');
+  assert.equal(cfg.model.reasoningEffort, 'medium');
+  assert.equal(cost(cfg.model, cfg.model.contextTokens, cfg.model.maxOutputTokens), 102400);
+  assert.equal(cfg.trialEndsAt, undefined);
+  assert.equal(cfg.limits.runMicros + cfg.limits.dayMicros + cfg.limits.trialMicros, 0);
+});
 
 test('reasoning effort defaults to omission and rejects arbitrary values', () => {
   const base = {

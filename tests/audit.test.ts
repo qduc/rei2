@@ -44,7 +44,7 @@ test('startWork records attempt policy and grants without local paths or endpoin
     trialEndsAt: '2099-01-01T00:00:00.000Z',
     limits: store.config.limits,
     model: { name: 'metered-test', contextTokens: 2048, maxOutputTokens: 512, maxRequestBytes: 128_000,
-      tokenField: 'max_tokens', reasoningEffort: null,
+      api: 'chat-completions', tokenField: 'max_tokens', reasoningEffort: null,
       pricing: { kind: 'metered', inputUsdPerMillion: 1, outputUsdPerMillion: 2 } },
     grants: { files: true, fetchHosts: ['research.example'], execution: 'ssh', experimentEvidence: false, canvasFiles: ['canvas.html'], publish: false },
   });

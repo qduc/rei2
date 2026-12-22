@@ -26,6 +26,8 @@ For the in-process headless path, [the launcher](https://github.com/qduc/term2/b
 
 **Method.** Using TypeScript 6.0.3, reuse the resolver and `imports(file)` walk in [Term2's reachability check](https://github.com/qduc/term2/blob/77d2c0cc800e7ec69c0092eb0465f92568fcb466/scripts/check-reachability.mjs#L27-L98). Seed its [queue](https://github.com/qduc/term2/blob/77d2c0cc800e7ec69c0092eb0465f92568fcb466/scripts/check-reachability.mjs#L120-L127) with each entry separately and count distinct files under `src/`, including the entry. For the 28-file row seed it with all three linked model files below. The walk follows local imports, re-exports and literal dynamic imports or `require`, excluding explicitly type-only edges. Sets overlap. Counts describe static reachability, exclude npm dependencies and say nothing about bundle size or which paths run on a specific call.
 
+The deployment build also uses [Term2's Responses mapping](https://github.com/qduc/term2/blob/77d2c0cc800e7ec69c0092eb0465f92568fcb466/src/model/providers/openai-responses-model.ts#L117-L166) for GPT-6.1 Terra. The [Rei2 adapter](../src/runtime/responses.ts) supports buffered text and function calls. It requests [encrypted reasoning](https://github.com/qduc/term2/blob/77d2c0cc800e7ec69c0092eb0465f92568fcb466/src/model/providers/openai-responses-model.ts#L327-L333) for stateless tool follow-ups and keeps those bytes in memory for one attempt. It never requests provider-hosted tools, persists a response ID or depends on a provider session.
+
 ## What crosses the boundary
 
 | Area | Take forward | Leave with Term2 |

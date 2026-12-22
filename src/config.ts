@@ -8,6 +8,7 @@ const small = (max: number) => z.int().positive().max(max);
 const allowance = z.int().min(0).max(1_000_000_000_000);
 const model = z.strictObject({
   url: z.url(),
+  api: z.enum(['chat-completions', 'responses']).default('chat-completions'),
   name: z.string().min(1).max(200),
   contextTokens: z.int().min(1024).max(2_000_000),
   maxOutputTokens: small(100_000).default(1024),

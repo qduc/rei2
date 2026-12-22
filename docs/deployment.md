@@ -73,9 +73,21 @@ Expect `{"ok":true}`, then 401, 401 and 404. Repeat from outside the VPS with no
 
 See the [example](../deploy/config.example.json) and [validated schema](../src/config.ts). Unknown fields fail validation. The worker reads the file and credentials at startup. Stop the service before editing the authority or switching providers. Run `sudo rei2 doctor`, then start the service. Doctor checks SQLite, evidence integrity, available storage, credentials and any configured execution target. It does not send a model request.
 
-Use a Chat Completions endpoint supporting function tools, stable call IDs and prompt/completion usage. Set the actual context size and maximum output. A local endpoint must be on loopback. A remote endpoint requires HTTPS, a scoped `model` key, explicit pricing and nonzero financial ceilings. Set `tokenField` to `max_completion_tokens` for providers that require it. Keys belong in the systemd credential files. The JSON must contain no secret tokens.
+Choose an endpoint with function tools, stable call IDs and reported input and output usage. A local endpoint must be on loopback. A remote endpoint requires HTTPS, a scoped `model` key, explicit pricing and nonzero financial ceilings. Keys belong in the systemd credential files. The JSON must contain no secret tokens.
 
-Only set `model.reasoningEffort` when the provider supports `reasoning_effort`. Omitting it leaves the provider's default in effect. For [OpenAI GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna/) function calls, use `https://api.openai.com/v1/chat/completions`, `name` set to `gpt-6-luna`, `tokenField` set to `max_completion_tokens` and `reasoningEffort` set to `none`. Verify support and pricing again before activating a trial. The audit record includes both options.
+### OpenAI Responses
+
+For [GPT-6.1 Terra](https://developers.openai.com/api/docs/models/gpt-6.1-terra/), replace the entire `model` object with [deploy/terra.model.json](../deploy/terra.model.json). This selects `api` set to `responses` with medium reasoning effort. The worker sends `store: false` and replays tool results in the same attempt. It retains encrypted reasoning in memory only for the attempt. Provider data-handling terms still apply. Only explicitly configured local tools are offered.
+
+The example bounds input at 32,768 tokens and output at 4,096 per call. It reserves $0.1024 before each dispatch using $2.50 per million input tokens to cover standard cache writes and $5 per million output tokens. Check the [current pricing](https://developers.openai.com/api/docs/pricing/) and your project's service tier before using it. The example assumes short-context standard service. Rei2 applies the conservative input rate even to cached tokens. The ledger is an allowance estimate. Compare it to your provider's invoice. The profile alone grants no spending.
+
+### Chat Completions
+
+Omit `api` or set it to `chat-completions`. Set `tokenField` to `max_completion_tokens` for providers that require it. Only set `model.reasoningEffort` when the endpoint supports `reasoning_effort`. For [OpenAI GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna/) function calls, use `https://api.openai.com/v1/chat/completions`, `name` set to `gpt-6-luna`, `tokenField` set to `max_completion_tokens` and `reasoningEffort` set to `none`. The audit record includes the selected protocol and both options.
+
+### Provider access and limits
+
+When a trusted network proxy is required for inference, explicitly set `NODE_USE_ENV_PROXY=1` and `HTTPS_PROXY` in the worker environment. Node applies `NO_PROXY`. Without the opt-in the model client connects directly. Local inference and the research fetch tool always use direct connections. Keep TLS verification enabled and use a proxy you trust with provider traffic.
 
 For metered use, the following numbers demonstrate units only. Replace all values with the model's maximum applicable prices and the approved ceilings. Include any cache write premiums in the input rate and any reasoning tokens billed as output. Leave the provider disabled if the charging method cannot be bounded this way.
 

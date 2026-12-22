@@ -1,0 +1,14 @@
+{
+  "api": "responses",
+  "url": "https://api.openai.com/v1/responses",
+  "name": "gpt-6.1-terra",
+  "reasoningEffort": "medium",
+  "contextTokens": 32768,
+  "maxOutputTokens": 4096,
+  "maxRequestBytes": 30000,
+  "pricing": {
+    "kind": "metered",
+    "inputUsdPerMillion": 2.5,
+    "outputUsdPerMillion": 5
+  }
+}

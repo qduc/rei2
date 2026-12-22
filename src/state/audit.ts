@@ -15,7 +15,8 @@ export function attemptRecord(store: Store, kind: string) {
   return {
     revision, trialEndsAt: trialEndsAt ?? null, limits,
     model: { name: model.name, contextTokens: model.contextTokens, maxOutputTokens: model.maxOutputTokens,
-      maxRequestBytes: model.maxRequestBytes, tokenField: model.tokenField,
+      maxRequestBytes: model.maxRequestBytes, api: model.api,
+      tokenField: model.api === 'responses' ? 'max_output_tokens' : model.tokenField,
       reasoningEffort: model.reasoningEffort ?? null, pricing: model.pricing },
     grants: {
       files: !!readRoot && (research || kind === 'once'),

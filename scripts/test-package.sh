@@ -46,7 +46,7 @@ with tarfile.open(archive, "r:gz") as tf:
         seen.add(p)
     required = [f"{expected}/{p}" for p in
         ("REVISION", "package.json", "package-lock.json", "dist/cli.js", "dist/runner.js",
-         "deploy/install.sh", "deploy/admin.sh", "deploy/backup.sh", "deploy/config.example.json",
+         "deploy/install.sh", "deploy/admin.sh", "deploy/backup.sh", "deploy/config.example.json", "deploy/terra.model.json",
          "deploy/Caddyfile", "docs/deployment.md", "docs/operations.md", "docs/runner.md",
          "deploy/rei2.service", "deploy/preflight.conf", "README.md", "THIRD_PARTY_NOTICES.md")]
     missing = sorted(set(required) - seen)

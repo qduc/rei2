@@ -38,7 +38,7 @@ export function mcp(store: Store) {
       inputSchema: z.strictObject({}), annotations: readOnly,
     }, () => respond(() => status(store)));
     server.registerTool('work', {
-      description: 'Check work by receipt ID. Compare the model output with the stored evidence, findings and follow-ups. Follow nextOffset until null for long output.',
+      description: 'Check work by receipt ID. Compare the model output with stored evidence, findings and follow-ups. Each experiment lists the attached inputEvidenceId or null. Follow nextOffset until null for long output.',
       inputSchema: byOffset, annotations: readOnly,
     }, ({ id, offset = 0 }) => respond(() => {
       const row = getWork(store, id);

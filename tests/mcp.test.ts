@@ -181,17 +181,25 @@ test('MCP distinguishes an unknown ID from a damaged source when following a cit
   const experimentId = saveEvidence(f.store, work, {
     kind: 'experiment', title: 'Fixture experiment', content: experimentText, source: { note: 'simulated run' },
   });
+  const experimentWithInputId = saveEvidence(f.store, work, {
+    kind: 'experiment', title: 'Fixture experiment with input', content: 'derived result',
+    source: { input: { id: fileId, digest: digest('file observation') } },
+  });
   f.store.run('INSERT INTO findings(work,claim,caveats,sources,created) VALUES(?,?,?,?,?)',
     work, 'Fixture claim', 'Synthetic data', JSON.stringify([fileId, experimentId]), Date.now());
 
   const reader = await f.makeClient(['read']);
   try {
     const workItem = textJson(await reader.client.callTool({ name: 'work', arguments: { id: work } })) as {
-      evidence: Array<{ id: number; kind: string }>;
+      evidence: Array<{ id: number; kind: string; inputEvidenceId?: number | null }>;
       findings: Array<{ id: number; sources: number[] }>;
       followUps: unknown[];
     };
-    assert.deepEqual(workItem.evidence, [{ id: fileId, kind: 'file' }, { id: experimentId, kind: 'experiment' }]);
+    assert.deepEqual(workItem.evidence, [
+      { id: fileId, kind: 'file' },
+      { id: experimentId, kind: 'experiment', inputEvidenceId: null },
+      { id: experimentWithInputId, kind: 'experiment', inputEvidenceId: fileId },
+    ]);
     assert.deepEqual(workItem.findings, [{ id: 1, sources: [fileId, experimentId] }]);
     assert.deepEqual(workItem.followUps, []);
 

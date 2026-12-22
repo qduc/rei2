@@ -12,10 +12,15 @@ import { canvasTurn } from './tools/canvas.ts';
 import type { Context } from './tools/registry.ts';
 import { researchTools } from './tools/research.ts';
 
-function ids(rows: { id: number; kind?: string }[]) {
+function ids(rows: { id: number; kind?: string; inputEvidenceId?: number | null }[]) {
   if (!rows.length) return 'none';
-  return rows.slice(0, 12).map(row => row.kind ? row.id + ' (' + row.kind + ')' : row.id)
-    .join(', ') + (rows.length > 12 ? ' (more omitted)' : '');
+  const labels = rows.slice(0, 12).map(row => {
+    if (!row.kind) return row.id;
+    if (row.kind !== 'experiment') return row.id + ' (' + row.kind + ')';
+    const input = row.inputEvidenceId ? 'attached #' + row.inputEvidenceId : 'no snapshot attached';
+    return row.id + ' (experiment, ' + input + ')';
+  });
+  return labels.join(', ') + (rows.length > 12 ? ' (more omitted)' : '');
 }
 
 function researchTurn(ctx: Context) {

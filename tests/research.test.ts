@@ -5,8 +5,9 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { configSchema } from '../src/config.ts';
 import { executeWork } from '../src/worker.ts';
-import { Store } from '../src/state/db.ts';
-import { command, startWork } from '../src/state/work.ts';
+import { digest, Store } from '../src/state/db.ts';
+import { saveEvidence } from '../src/state/evidence.ts';
+import { command, finishWork, startWork } from '../src/state/work.ts';
 import { answer, call, provider } from './helpers/provider.ts';
 
 function fixture(t: { after(fn: () => void): void }, providerUrl: string,
@@ -165,6 +166,29 @@ test('a later visit distinguishes an earlier report from saved records', async t
   assert.match(laterContext, /Follow-up IDs: 2/);
   assert.equal(store.one<{ n: number }>('SELECT count(*) AS n FROM findings').n, 0);
   assert.equal(store.one<{ n: number }>("SELECT count(*) AS n FROM work WHERE status='completed'").n, 2);
+});
+
+test('the next visit sees which experiments received a snapshot even after the runner is disabled', async t => {
+  const server = await provider(() => answer('Reviewed the receipts.'));
+  t.after(() => server.close());
+  const store = new Store(fixture(t, server.url));
+  t.after(() => store.close());
+  store.acquireWorker();
+  command(store, 'local', { type: 'message', text: 'Compare the results.' });
+  const previous = startWork(store)!;
+  const id = saveEvidence(store, previous.id, { kind: 'file', title: 'row', content: '7', source: {} });
+  const input = { id, digest: digest('7') };
+  const report = { kind: 'experiment' as const, title: 'Result', content: '{"exitCode":0,"stdout":"7","stderr":""}' };
+  saveEvidence(store, previous.id, { ...report, source: { script: 'echo 7' } });
+  saveEvidence(store, previous.id, { ...report, source: { input, script: 'cat "$REI_INPUT"' } });
+  finishWork(store, previous, 'completed', null, 'Both scripts read the file.');
+  command(store, 'local', { type: 'message', text: 'Check what was attached.' });
+  assert.equal((await executeWork(store, startWork(store)!, AbortSignal.timeout(10_000))).state, 'completed');
+  const request = server.requests[0]!;
+  const history = request.messages.map(m => m.content ?? '').join('\n');
+  assert.match(history, /2 \(experiment, no snapshot attached\)/);
+  assert.match(history, /3 \(experiment, attached #1\)/);
+  assert.ok(!request.tools?.some(tool => tool.function.name === 'experiment'));
 });
 
 test('identical calls are cached within work and a note alone cannot support a finding', async t => {

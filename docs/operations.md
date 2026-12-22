@@ -33,7 +33,17 @@ echo '{"instruction":"Inspect rows.csv and record what you can verify. Choose a 
 
 Compare the `output` of `work` with its `evidence`, `findings` and `followUps` arrays. These come directly from committed rows. A completed answer may claim to have saved a finding even when `findings` is empty. Check an actual finding’s `sources` IDs and follow-up status before relying on it. The next research turn sees the stored IDs separately from the prior model’s report.
 
-With no active trial the work waits. Setting a mission requires a local operator and an idle worker. It cancels queued work from the previous mission. Prior evidence remains accessible in the same database. Rei2 can retrieve earlier claims with `list_findings` and inspect an experiment's original script, image and input digest with `read_evidence` using `part=source`. These tools return continuation offsets for long records. At each research attempt the model sees its remaining allowance and trial deadline. The worker enforces those limits separately. A timed follow-up needs a successful `schedule_wake` call and a completed parent. One wake is permitted per item. Exact repeats with no new observation are refused, and a configurable depth limit stops autonomous chains.
+For each experiment, the CLI and MCP `work` result include `inputEvidenceId`. A number identifies the snapshot supplied to the runner. A `null` value means no snapshot was attached, even when the finding cites a file. Inspect `source.input` and `source.script` in the experiment evidence to check the digest and how the code used the data. Check `exitCode` and recompute critical results.
+
+With no active trial the work waits. Setting a mission requires a local operator and an idle worker. It cancels queued work from the previous mission. Prior evidence remains accessible in the same database. Rei2 can retrieve earlier claims with `list_findings` and inspect an experiment's original script, image and input digest with `read_evidence` using `part=source`. These tools return continuation offsets for long records. For searches, omit `before` to start at the newest record. An empty page with `before` set only describes IDs below that value.
+
+### Timed follow-ups
+
+At the start of each research attempt, Rei2 sees the remaining allowance and trial deadline. The worker enforces both. A timed follow-up needs a successful `schedule_wake` call and a completed parent. Each item can schedule one wake. An identical wake requires a new observation.
+
+- `limits.minWakeSeconds` sets the shortest delay. The [example](../deploy/config.example.json) uses 300 seconds. Scheduling disappears when even that delay would reach or exceed `trialEndsAt`. The worker checks the requested time again when it saves the wake.
+- `limits.maxConsecutiveWakes` limits the depth of autonomous work. An operator message starts at depth zero. A wake, a requested page or an automatic browser repair adds one level. At the limit the research turn can still investigate and save evidence, but cannot schedule or request another page. Allow at least two levels for a wake followed by a page request.
+- Visitor feedback can start a new chain. It still requires an active trial and a ready worker to queue a review. Keep time and spending limits in place even with a low depth limit.
 
 ## Assistant access
 

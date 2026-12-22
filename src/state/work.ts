@@ -43,8 +43,12 @@ export const getWork = (store: Store, id: number) => store.get<Work>('SELECT * F
 
 // Read committed records independently of the model's final text.
 export function workRecords(store: Store, id: number) {
+  // A citation is separate from the snapshot the runner received.
+  const evidence = store.all<{ id: number; kind: string; inputEvidenceId: number | null }>(
+    `SELECT id,kind,CASE WHEN kind='experiment' THEN json_extract(source,'$.input.id') END AS inputEvidenceId
+     FROM evidence WHERE work=? ORDER BY id`, id);
   return {
-    evidence: store.all<{ id: number; kind: string }>('SELECT id,kind FROM evidence WHERE work=? ORDER BY id', id),
+    evidence: evidence.map(({ id, kind, inputEvidenceId }) => kind === 'experiment' ? { id, kind, inputEvidenceId } : { id, kind }),
     findings: workFindings(store, id),
     followUps: store.all<Pick<Work, 'id' | 'kind' | 'due' | 'status'>>(
       'SELECT id,kind,due,status FROM work WHERE parent=? ORDER BY id', id),

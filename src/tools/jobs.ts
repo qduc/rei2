@@ -165,7 +165,9 @@ export function experimentTool(ctx: Context, target: Execution) {
     python: scriptSchema.describe('Raw Python code, without shell commands or code fences.').optional(),
     script: scriptSchema.describe('POSIX shell script. Omit when using python.').optional(),
   });
-  const argsSchema = target.allowEvidence ? code.extend({ evidenceId: z.int().positive().optional() }) : code;
+  const argsSchema = target.allowEvidence ? code.extend({
+    evidenceId: z.int().positive().optional().describe('Attach a saved observation by ID. Read its exact bytes via REI_INPUT instead of copying data into code.'),
+  }) : code;
   const schema = argsSchema.refine(args => (args.python === undefined) !== (args.script === undefined));
   return tool(ctx, 'experiment', description + (target.allowEvidence ?
     ' With evidenceId, the only input is the read-only snapshot (up to 256000 bytes). ' +
@@ -177,8 +179,16 @@ export function experimentTool(ctx: Context, target: Execution) {
       if (item && !observation.safeParse(item.content).success) throw new InputError('Experiment input exceeds 256000 bytes');
       const result = await runJob(target, script, signal, item?.content, language);
       const content = JSON.stringify(result);
-      const output = result.exitCode === 0 ? content :
-        'Experiment failed. Check stderr before drawing conclusions.\n' + content;
+      const attachment = item ? 'Attached evidence #' + item.id + '.' : 'No evidence snapshot attached.';
+      const lines = [attachment];
+      if (result.exitCode !== 0) {
+        lines.push('Experiment failed. Check stderr before drawing conclusions.');
+        if (target.allowEvidence && !item) {
+          const read = language === 'python' ? 'import os and open(os.environ["REI_INPUT"])' : 'read "$REI_INPUT"';
+          lines.push('Host files are unavailable. To use saved data, pass evidenceId and ' + read + '.');
+        }
+      }
+      const output = [...lines, content].join('\n');
       return { output, evidence: {
         kind: 'experiment', title: 'Experiment (exit ' + result.exitCode + ')',
         content, source: { language, script, image, target: target.kind, timeoutSeconds,

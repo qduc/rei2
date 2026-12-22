@@ -8,7 +8,7 @@ import { executeWork } from '../src/worker.ts';
 import { digest, Store } from '../src/state/db.ts';
 import { spend } from '../src/state/ledger.ts';
 import { interact, page, recentFeedback, setActive } from '../src/state/surfaces.ts';
-import { command, startWork } from '../src/state/work.ts';
+import { command, startWork, workRecords } from '../src/state/work.ts';
 import { answer, call, provider } from './helpers/provider.ts';
 
 test('joined rehearsal recovers a mission, runs a sandboxed experiment, and revises its canvas', async t => {
@@ -111,4 +111,61 @@ print("rows=%d sum=%d" % (len(rows), sum(int(r["value"]) for r in rows)))`,
   assert.equal(store.get("SELECT id FROM work WHERE status='queued'"), undefined);
   assert.equal(spend(store).calls, fixtureServer.requests.length);
   assert.equal(spend(store).unsettled, 0);
+});
+
+test('experiment reports missing input, then succeeds with an explicitly attached snapshot', async t => {
+  const fixtureServer = await provider((_body, index) => {
+    switch (index) {
+      case 0: return call('read_file', { path: 'rows.csv' }, 'capture-rows');
+      case 1: return call('experiment', { python: `open('rows.csv').read()` }, 'missing-snapshot');
+      case 2: return call('experiment', {
+        evidenceId: 1,
+        python: `import os
+print(open(os.environ['REI_INPUT']).read().splitlines()[1].split(',')[1])`,
+      }, 'attached-snapshot');
+      case 3: return answer('The attached snapshot produced value 7.');
+      default: throw new Error('Unexpected model request');
+    }
+  });
+  t.after(() => fixtureServer.close());
+  const base = mkdtempSync(join(tmpdir(), 'rei2-evidence-'));
+  const stateDir = join(base, 'state');
+  const readRoot = join(base, 'input');
+  mkdirSync(readRoot, { mode: 0o700 });
+  writeFileSync(join(readRoot, 'rows.csv'), 'name,value\nexample,7\n');
+  const config = configSchema.parse({
+    stateDir, readRoot, trialEndsAt: '2099-01-01T00:00:00.000Z',
+    model: { url: fixtureServer.url, name: 'fixture', contextTokens: 8192, maxOutputTokens: 512, pricing: { kind: 'local' } },
+    limits: { minWakeSeconds: 1, turnMs: 30_000, requestMs: 5_000 },
+    execution: { kind: 'docker', allowEvidence: true, socket: process.env.REI_DOCKER_SOCKET ?? '/var/run/docker.sock' },
+  });
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const store = new Store(config);
+  t.after(() => store.close());
+  store.acquireWorker();
+  command(store, 'local', { type: 'message', text: 'Capture rows.csv, try it without attaching the snapshot, then attach it and print the value.' });
+  const work = startWork(store)!;
+  assert.equal((await executeWork(store, work, new AbortController().signal)).state, 'completed');
+  const receipts = store.all<{result: string}>(
+    "SELECT result FROM actions WHERE work=? AND name='experiment' ORDER BY id", work.id);
+  assert.equal(receipts.length, 2);
+  const [missing, attached] = receipts.map(row => JSON.parse(row.result) as {output: string});
+  assert.match(missing.output, /No evidence snapshot attached/);
+  assert.match(missing.output, /evidenceId/);
+  assert.match(missing.output, /REI_INPUT/);
+  const failed = JSON.parse(missing.output.split('\n').at(-1)!);
+  assert.equal(failed.exitCode, 1);
+  assert.match(attached.output, /Attached evidence #1/);
+  const report = JSON.parse(attached.output.split('\n').at(-1)!);
+  assert.equal(report.exitCode, 0);
+  assert.equal(report.stdout, '7\n');
+  assert.deepEqual(workRecords(store, work.id).evidence, [
+    { id: 1, kind: 'file' },
+    { id: 2, kind: 'experiment', inputEvidenceId: null },
+    { id: 3, kind: 'experiment', inputEvidenceId: 1 },
+  ]);
+  const stored = store.all<{content: string}>("SELECT content FROM evidence WHERE kind='experiment' AND work=? ORDER BY id", work.id)
+    .map(row => JSON.parse(row.content));
+  assert.deepEqual(stored, [failed, report]);
+  assert.match(failed.stderr, /FileNotFoundError.*rows\.csv/);
 });

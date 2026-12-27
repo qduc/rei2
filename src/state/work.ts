@@ -33,6 +33,7 @@ export const instruction = z.string().trim().min(1).max(12_000);
 export const commandSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('message'), text: instruction }),
   z.strictObject({ type: z.literal('mission'), text: instruction }),
+  z.strictObject({ type: z.literal('reschedule_wake'), work: z.int().positive(), due: z.int().positive() }),
   z.strictObject({ type: z.enum(['pause', 'resume', 'stop']) }),
 ]);
 export type Command = z.infer<typeof commandSchema>;
@@ -92,6 +93,19 @@ export function command(store: Store, actor: string, action: Command, request: s
         store.run("UPDATE operator SET mission=?,changed=?,reason='Mission updated'", id, now);
       }
       work = enqueue(store, data.type, data.text, now);
+    } else if (data.type === 'reschedule_wake') {
+      if (actor !== 'local') throw new PolicyError('Only the local operator can reschedule a wake');
+      const previous = getWork(store, data.work);
+      const { minWakeSeconds, maxWakeSeconds } = store.config.limits;
+      const end = store.config.trialEndsAt;
+      if (!previous || previous.kind !== 'wake' || previous.status !== 'queued' || previous.mission !== operator(store).mission ||
+          !previous.parent || getWork(store, previous.parent)?.status !== 'completed') throw new PolicyError('Wake is not queued with a completed parent in the current mission');
+      if (!end || data.due < now + minWakeSeconds * 1000 || data.due > now + maxWakeSeconds * 1000 ||
+          data.due >= Date.parse(end) || data.due >= previous.due) throw new InputError('Earlier wake must fit the configured delay and trial');
+      store.run('UPDATE work SET due=? WHERE id=?', data.due, data.work);
+      store.run(`INSERT INTO events(work,attempt,type,body,created) VALUES(?,0,'wake_rescheduled',?,?)`,
+        data.work, JSON.stringify({ previousDue: previous.due, due: data.due }), now);
+      work = data.work;
     } else {
       const mode = data.type === 'resume' ? 'ready' : data.type === 'stop' ? 'stopped' : 'paused';
       // A fast resume cannot erase an interruption that the active worker

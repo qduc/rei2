@@ -37,7 +37,7 @@ test('replay reuses cached evidence while a scheduled wake reads fresh source', 
       pricing: { kind: 'local' } },
     limits: { maxModelCalls: 8, maxToolCalls: 12, minWakeSeconds: 1, turnMs: 30_000, requestMs: 5_000 },
   });
-  const store = new Store(config);
+  let store = new Store(config);
   t.after(() => store.close());
   store.acquireWorker();
   command(store, 'local', { type: 'mission', text: 'Read original.txt, schedule a follow-up, and compare the repeated read.' }, 'replay-mission');
@@ -67,6 +67,10 @@ test('replay reuses cached evidence while a scheduled wake reads fresh source', 
   assert.equal(store.one<{ n: number }>('SELECT count(*) AS n FROM evidence').n, 1);
   assert.equal(store.one<{ n: number }>('SELECT count(*) AS n FROM actions WHERE work=?', firstWork.id).n, 2);
 
+  // A process restart must not lose or rewrite the completed conversation.
+  store.close();
+  store = new Store(config);
+  store.acquireWorker();
   store.run("UPDATE work SET due=? WHERE kind='wake'", Date.now() - 1);
   const secondWork = startWork(store);
   assert.ok(secondWork);
@@ -74,7 +78,10 @@ test('replay reuses cached evidence while a scheduled wake reads fresh source', 
   assert.equal(secondResult.state, 'completed');
   const secondBody = fixtureServer.requests[4];
   assert.ok(secondBody);
-  const systemMessage = secondBody.messages.find(message => message.role === 'system');
+  assert.deepEqual(secondBody.messages.slice(0, replayBody.messages.length), replayBody.messages,
+    'the last request is an exact prefix after restart (before new visit data)');
+  assert.match(JSON.stringify(secondBody.messages), /The replay retained its original evidence/);
+  const systemMessage = secondBody.messages.filter(message => message.role === 'user' && message.content?.startsWith('Current visit state')).at(-1);
   assert.ok(systemMessage);
   assert.match(systemMessage.content ?? '', /scheduled wake/i);
   const freshReply = fixtureServer.requests[5]?.messages.filter(message => message.role === 'tool').at(-1);

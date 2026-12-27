@@ -49,7 +49,7 @@ async function input() {
 async function main() {
   const [action, arg] = process.argv.slice(2);
   if (!action || action === '--help') {
-    print({ commands: ['once', 'serve', 'status', 'mission', 'message', 'pause', 'resume', 'stop', 'work', 'evidence', 'findings', 'share', 'review', 'pages', 'activate', 'withdraw', 'disable', 'snapshot', 'restore', 'doctor', 'health', 'audit', 'reconcile'] });
+    print({ commands: ['once', 'serve', 'status', 'mission', 'message', 'reschedule-wake', 'pause', 'resume', 'stop', 'work', 'evidence', 'findings', 'share', 'review', 'pages', 'activate', 'withdraw', 'disable', 'snapshot', 'restore', 'doctor', 'health', 'audit', 'reconcile'] });
     return;
   }
   const config = loadConfig();
@@ -82,6 +82,11 @@ async function main() {
       case 'mission': case 'message':
         print(command(store, 'local', { type: action, text: await input() }, arg));
         break;
+      case 'reschedule-wake': {
+        const data = z.strictObject({ work: z.int().positive(), due: z.int().positive() }).parse(JSON.parse((await readBytes(process.stdin, 4096)).toString()));
+        print(command(store, 'local', { type: 'reschedule_wake', ...data }, arg));
+        break;
+      }
       case 'pause': case 'resume': case 'stop':
         print(command(store, 'local', { type: action }, arg));
         break;

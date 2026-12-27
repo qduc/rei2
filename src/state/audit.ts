@@ -41,6 +41,7 @@ export function audit(store: Store, id?: number) {
   if (!work) throw new InputError('Unknown work ID');
   return {
     work,
+    wakeReschedules: store.all(`SELECT created,json_extract(body,'$.previousDue') AS previousDue,json_extract(body,'$.due') AS due FROM events WHERE work=? AND type='wake_rescheduled' ORDER BY id`, id),
     operatorReview: store.get(`SELECT created,json_extract(body,'$.version') AS version FROM events
       WHERE work=? AND attempt=0 AND type='operator_review'`, id),
     attempts: store.all<{ attempt: number; created: number; body: string }>(

@@ -55,7 +55,7 @@ test('worker persists real local compaction and retains earlier evidence', async
     limits: { maxModelCalls: 16, maxToolCalls: 16 },
     trialEndsAt: '2099-01-01T00:00:00.000Z',
   });
-  const store = new Store(config);
+  let store = new Store(config);
   store.acquireWorker();
   t.after(() => store.close());
   const workId = command(store, 'local', { type: 'message', text: 'Read all five files and keep the first evidence retrievable.' }, 'compact-turn').work!;
@@ -74,4 +74,16 @@ test('worker persists real local compaction and retains earlier evidence', async
   assert.equal(first.content, contents[0]);
   assert.equal(result.usage.requests, fixture.requests.length);
   assert.equal(store.one<{ n: number }>('SELECT count(*) AS n FROM charges WHERE work=?', workId).n, fixture.requests.length);
+  const terminal = JSON.parse(store.one<{body: string}>("SELECT body FROM events WHERE work=? AND type='turn_ended'", workId).body);
+  assert.ok(terminal.sessionHistory.some((item: {type: string; replaces?: string[]}) => item.type === 'summary' && item.replaces?.length));
+  // Wake/message resumes the compacted conversation after a process restart,
+  // not the original raw transcript, and earlier evidence remains addressable.
+  const priorCalls = fixture.requests.length;
+  store.close();
+  store = new Store(config); store.acquireWorker();
+  command(store, 'local', {type: 'message', text: 'Continue from the compacted context.'}, 'next-visit');
+  assert.equal((await executeWork(store, startWork(store)!, AbortSignal.timeout(10_000))).state, 'completed');
+  const resumed = fixture.requests.slice(priorCalls);
+  assert.ok(resumed.some(body => JSON.stringify(body.messages).includes('Evidence #1.')));
+  assert.equal(evidence(store, result.evidence[0]!.id).digest, digest(contents[0]));
 });

@@ -6,7 +6,7 @@ import test from 'node:test';
 import { configSchema } from '../src/config.ts';
 import { Store } from '../src/state/db.ts';
 import { reserveAttempt } from '../src/state/ledger.ts';
-import { command, finishWork, getWork, operator, recover, startWork } from '../src/state/work.ts';
+import { command, enqueue, finishWork, getWork, operator, recover, startWork } from '../src/state/work.ts';
 
 function setup() {
   const stateDir = mkdtempSync(join(tmpdir(), 'rei2-work-test-'));
@@ -161,4 +161,31 @@ test('stop and pause survive a fast resume and a restart between worker checks',
   } finally {
     f.cleanup();
   }
+});
+
+
+test('local operator can move one queued wake earlier without changing its ID or authority', () => {
+  const f = setup();
+  try {
+    f.store.config.limits.maxWakeSeconds = 1500;
+    command(f.store, 'local', {type:'mission',text:'Research'}, 'mission-reschedule');
+    const parent = startWork(f.store)!;
+    const originalDue = Date.now() + 3600_000;
+    const wake = f.store.transaction(() => enqueue(f.store, 'wake', 'same question', originalDue, parent));
+    finishWork(f.store, parent, 'completed', null, 'done');
+    const due = Date.now() + 1200_000;
+    const change = {type:'reschedule_wake' as const, work:wake, due};
+    assert.throws(() => command(f.store,'remote',change,'bad-reschedule'), /local operator/);
+    const receipt = command(f.store,'local',change,'reschedule-1');
+    assert.deepEqual(command(f.store,'local',change,'reschedule-1'), receipt);
+    assert.equal(receipt.work,wake);
+    const after = getWork(f.store,wake)!;
+    assert.equal(after.due,due); assert.equal(after.prompt,'same question'); assert.equal(after.parent,parent.id);
+    assert.equal(after.status,'queued'); assert.equal(after.attempts,0);
+    assert.equal(f.store.one<{n:number}>("SELECT count(*) AS n FROM work WHERE kind='wake'").n,1);
+    assert.deepEqual(JSON.parse(f.store.one<{body:string}>("SELECT body FROM events WHERE work=? AND type='wake_rescheduled'",wake).body),{previousDue:originalDue,due});
+    assert.throws(() => command(f.store,'local',{...change,due:originalDue},'later'), /Earlier wake/);
+    assert.throws(() => command(f.store,'local',{...change,due:Date.now()+1600_000},'outside-window'), /Earlier wake/);
+    assert.throws(() => command(f.store,'local',{...change,due:Date.now()},'too-soon'), /Earlier wake/);
+  } finally { f.cleanup(); }
 });

@@ -51,7 +51,7 @@ test('tool advertising follows the autonomous wake limit', async t => {
   const firstNames = firstRequest.tools?.map(tool => tool.function.name) ?? [];
   assert.ok(firstNames.includes('schedule_wake'));
   assert.ok(firstNames.includes('request_surface'));
-  assert.match(firstRequest.messages.find(m => m.role === 'system')!.content!, /schedule_wake/);
+  assert.match(firstRequest.messages.filter(m => m.role === 'user').at(-1)!.content!, /schedule_wake/);
 
   store.run("UPDATE work SET due=0 WHERE kind='wake'");
   const child = startWork(store);
@@ -64,7 +64,7 @@ test('tool advertising follows the autonomous wake limit', async t => {
   assert.ok(!childNames.includes('request_surface'));
   assert.ok(childNames.includes('read_file'));
   assert.ok(childNames.includes('record_finding'));
-  assert.doesNotMatch(childRequest.messages.find(m => m.role === 'system')!.content!, /schedule_wake/);
+  assert.doesNotMatch(childRequest.messages.filter(m => m.role === 'user').filter(m => m.content?.startsWith('Current visit state')).at(-1)!.content!, /schedule_wake/);
 });
 
 test('a trial ending before the minimum wake delay does not offer scheduling', async t => {
@@ -88,7 +88,7 @@ test('a trial ending before the minimum wake delay does not offer scheduling', a
   assert.ok(names.includes('read_file'));
   assert.ok(names.includes('record_finding'));
   assert.ok(names.includes('request_surface'));
-  assert.doesNotMatch(request.messages.find(m => m.role === 'system')!.content!, /schedule_wake/);
+  assert.doesNotMatch(request.messages.filter(m => m.role === 'user').at(-1)!.content!, /schedule_wake/);
 });
 
 test('research work records evidence, finding, wake, and history across reopen', async t => {
@@ -248,4 +248,28 @@ test('an identical failed action parks the loop without another model request', 
   assert.equal(store.one<{n: number}>('SELECT count(*) AS n FROM actions').n, 1);
   assert.equal(store.get('SELECT id FROM actions WHERE result IS NULL'), undefined);
   assert.equal(store.get("SELECT id FROM work WHERE status='queued'"), undefined);
+});
+
+
+test('completed context is scoped to its mission; unfinished provider calls do not enter the next visit', async t => {
+  const server = await provider((_body, index) => index === 0
+    ? answer('Old mission report only, unique sentinel alpha')
+    : answer('New mission report'));
+  t.after(() => server.close());
+  const store = new Store(fixture(t, server.url));
+  t.after(() => store.close()); store.acquireWorker();
+  command(store, 'local', {type:'mission', text:'Old mission'});
+  assert.equal((await executeWork(store,startWork(store)!,AbortSignal.timeout(5000))).state,'completed');
+  command(store,'local',{type:'message',text:'Interrupted visit'});
+  const incomplete=startWork(store)!;
+  store.run(`INSERT INTO events(work,attempt,type,body,created) VALUES(?,?,'item',?,?)`,incomplete.id,incomplete.attempts,
+    JSON.stringify({type:'item',item:{type:'tool_call',id:'unfinished',callId:'unclosed',toolName:'read_file',input:{path:'uncommitted'}}}),Date.now());
+  finishWork(store,incomplete,'failed','interrupted',null);
+  command(store,'local',{type:'message',text:'Resume old mission'});
+  assert.equal((await executeWork(store,startWork(store)!,AbortSignal.timeout(5000))).state,'completed');
+  assert.match(JSON.stringify(server.requests[1]),/unique sentinel alpha/);
+  assert.doesNotMatch(JSON.stringify(server.requests[1]),/uncommitted|unclosed/);
+  command(store,'local',{type:'mission',text:'Different mission'});
+  assert.equal((await executeWork(store,startWork(store)!,AbortSignal.timeout(5000))).state,'completed');
+  assert.doesNotMatch(JSON.stringify(server.requests[2]),/unique sentinel alpha|Resume old mission/);
 });

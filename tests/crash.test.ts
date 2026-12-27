@@ -124,8 +124,8 @@ test('worker crash recovers the completed read action without executing it again
   assert.equal(stopped.code, 0, replacement.stderr);
 
   assert.equal(p.requests.length, 3);
-  const start = p.requests[0].messages.find(m => m.role === 'system')?.content ?? '';
-  const resumed = p.requests[2].messages.find(m => m.role === 'system')?.content ?? '';
+  const start = p.requests[0].messages.find(m => m.role === 'user' && m.content?.startsWith('Current visit state'))?.content ?? '';
+  const resumed = p.requests[2].messages.find(m => m.role === 'user' && m.content?.startsWith('Current visit state'))?.content ?? '';
   assert.match(start, /8 model requests including this one, 12 new actions, 100000 tokens/);
   // The first response measured 15 tokens. The interrupted dispatch still
   // reserves 4,096 input and 128 output tokens and the read is committed.

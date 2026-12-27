@@ -10,7 +10,7 @@ export interface TurnInput {
   tools: Tool[];
   history?: Item[];
   signal: AbortSignal;
-  accept: (event: TurnEvent, text: string) => void;
+  accept: (event: TurnEvent, text: string, history: readonly Item[]) => void;
 }
 
 export interface TurnOutput {
@@ -24,9 +24,10 @@ export async function runOnce(input: TurnInput): Promise<TurnOutput> {
   const { id, config, model, tools, signal } = input;
   const { limits } = config;
   const registry = new Map(tools.map(tool => [tool.spec.name, tool]));
+  const newItems: Item[] = [{ type: 'user_message', id: (id + ':input') as ItemId, content: [{ type: 'text', text: input.prompt }] }];
+  let history = [...(input.history ?? []), ...newItems];
   const handle = startTurn({
-    turnId: id as TurnId, instructions: input.instructions, history: input.history ?? [],
-    newItems: [{ type: 'user_message', id: (id + ':input') as ItemId, content: [{ type: 'text', text: input.prompt }] }],
+    turnId: id as TurnId, instructions: input.instructions, history: input.history ?? [], newItems,
     tools: tools.map(tool => tool.spec), model: model.ref, maxOutputTokens: config.model.maxOutputTokens,
     limits: { maxModelCalls: limits.maxModelCalls, maxToolCalls: limits.maxToolCalls },
   }, {
@@ -34,7 +35,10 @@ export async function runOnce(input: TurnInput): Promise<TurnOutput> {
     tools: { get: name => registry.get(name), available: () => tools },
     maxParallelToolCalls: 1, toolContext: {},
     compaction: {
-      settings: { enabled: true, mode: 'local', compactThreshold: 0.75, compactThresholdTokens: null },
+      settings: { enabled: true, mode: 'local', compactThreshold: 0.75,
+        // Leave headroom for JSON framing and provider replay state. The
+        // transport's exact byte ceiling still applies before every dispatch.
+        compactThresholdTokens: Math.max(1000, Math.min(Math.floor(model.contextWindow * 0.75), Math.floor(config.model.maxRequestBytes / 6))) },
       contextWindow: model.contextWindow, maxRequestInputTokens: model.contextWindow - config.model.maxOutputTokens,
     },
     recovery: { maxTransientRetries: 0, maxModelRetries: 0 },
@@ -50,9 +54,11 @@ export async function runOnce(input: TurnInput): Promise<TurnOutput> {
   const calls: TurnOutput['calls'] = [];
   try {
     for await (const { event, token } of handle.events) {
+      if (event.type === 'history_replaced') history = [...event.history];
+      if (event.type === 'item' && !history.some(item => item.id === event.item.id)) history.push(event.item);
       if (!failed) {
         try {
-          input.accept(event, text);
+          input.accept(event, text, history);
         } catch (error) {
           failed = true;
           failure = error;

@@ -49,9 +49,10 @@ const limits = z.strictObject({
   trialMicros: allowance.default(0),
   storageMiB: z.int().min(4).max(32_768).default(256),
   minWakeSeconds: z.int().min(1).max(86_400).default(60),
+  maxWakeSeconds: z.int().min(1).max(2_592_000).default(2_592_000),
   maxConsecutiveWakes: small(1000).default(12),
   maxAttempts: small(5).default(3),
-}).prefault({});
+}).refine(value => value.minWakeSeconds <= value.maxWakeSeconds, 'Wake range is inverted').prefault({});
 
 const keyPath = absolute.refine(path => /^\/[a-zA-Z0-9_./-]+$/.test(path));
 export const executionSchema = z.discriminatedUnion('kind', [

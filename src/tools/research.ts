@@ -94,7 +94,7 @@ export function researchTools(ctx: Context): Tool[] {
   if (!canFollowUp || !end || Date.now() + limits.minWakeSeconds * 1000 >= Date.parse(end)) return tools;
   tools.push(
     tool(ctx, 'schedule_wake', 'Queue one later follow-up without advancing time in the current turn. Give the delay in seconds, a reason and next question.',
-      z.strictObject({ seconds: z.int().min(limits.minWakeSeconds).max(2_592_000),
+      z.strictObject({ seconds: z.int().min(limits.minWakeSeconds).max(limits.maxWakeSeconds),
         reason: z.string().trim().min(1).max(1000) }), async input => ({
         commit: () => {
           if (store.get("SELECT id FROM work WHERE parent=? AND kind='wake'", work.id)) throw new InputError('Already scheduled');

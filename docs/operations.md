@@ -37,11 +37,16 @@ For each experiment, the CLI and MCP `work` result include `inputEvidenceId`. A 
 
 With no active trial the work waits. Setting a mission requires a local operator and an idle worker. It cancels queued work from the previous mission. Prior evidence remains accessible in the same database. Rei2 can retrieve earlier claims with `list_findings` and inspect an experiment's original script, image and input digest with `read_evidence` using `part=source`. These tools return continuation offsets for long records. For searches, omit `before` to start at the newest record. An empty page with `before` set only describes IDs below that value.
 
+### Continuous research sessions
+
+Completed research visits append to the mission's retained conversation, including visible tool-call receipts and the runtime's accepted rollover checkpoint. The next wake resumes that history; the current clock, allowance and question are appended instead of rewriting the system prefix. Failed or interrupted work does not commit a partial conversation. Earlier evidence remains independently retrievable by ID. Provider-encrypted reasoning stays in process memory only, so a reboot preserves visible conversation but may lose a provider cache hit. A new mission starts a new conversation. One-shot and canvas work remain separate. Rollover may rewrite the cold prefix; do not assume a cache hit.
+
 ### Timed follow-ups
 
 At the start of each research attempt, Rei2 sees the remaining allowance and trial deadline. The worker enforces both. A timed follow-up needs a successful `schedule_wake` call and a completed parent. Each item can schedule one wake. An identical wake requires a new observation.
 
 - `limits.minWakeSeconds` sets the shortest delay. The [example](../deploy/config.example.json) uses 300 seconds. Scheduling disappears when even that delay would reach or exceed `trialEndsAt`. The worker checks the requested time again when it saves the wake.
+- `limits.maxWakeSeconds` optionally caps new wake delays (default 30 days; e.g. set 1500 for a 25-minute cache-friendly window). It never creates a wake itself. A local operator may shorten an existing eligible queued wake without replacing its ID: pass `{"work":5,"due":1798338000000}` to `sudo rei2 reschedule-wake <request-id>` on stdin, using the intended UTC milliseconds. The change is audited and refuses delays outside the configured range or trial. Do not schedule solely to keep a cache warm.
 - `limits.maxConsecutiveWakes` limits the depth of autonomous work. An operator message starts at depth zero. A wake, a requested page or an automatic browser repair adds one level. At the limit the research turn can still investigate and save evidence, but cannot schedule or request another page. Allow at least two levels for a wake followed by a page request.
 - Visitor feedback can start a new chain. It still requires an active trial and a ready worker to queue a review. Keep time and spending limits in place even with a low depth limit.
 

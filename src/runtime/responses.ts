@@ -32,8 +32,8 @@ const completion = z.object({
 type Reasoning = z.infer<typeof reasoning>;
 type Replay = { before: Reasoning[]; phase?: z.infer<typeof phase> };
 
-// The engine creates one model per work attempt. Keep encrypted provider state
-// there, keyed to the item it precedes. Never put it in the journal or a summary.
+// Keep encrypted provider state in the process-local research session, keyed
+// to the item it precedes. Never put it in the journal or a summary.
 export function responses(model: ModelConfig) {
   const replay = new Map<ItemId, Replay>();
 
@@ -118,5 +118,9 @@ export function responses(model: ModelConfig) {
         (item.type === 'assistant_message' && item.content.some(part => part.type === 'text' && part.text.trim())))) badResponse();
     return { items, measured };
   }
-  return { encode, decode };
+  function retain(history: readonly Item[]) {
+    const retained = new Set(history.map(item => item.id));
+    for (const id of replay.keys()) if (!retained.has(id)) replay.delete(id);
+  }
+  return { encode, decode, retain };
 }

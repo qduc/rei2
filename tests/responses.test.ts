@@ -5,6 +5,7 @@ import test from 'node:test';
 import type { Item, ModelRequest } from '@qduc/agent-core';
 import { configSchema } from '../src/config.ts';
 import { createModel } from '../src/runtime/model.ts';
+import { responses } from '../src/runtime/responses.ts';
 
 function config(url: string) {
   return configSchema.parse({
@@ -158,4 +159,23 @@ test('missing Responses usage emits no item and does not settle', async () => {
     assert.equal(output.includes('item'), false);
     assert.deepEqual(settlements, []);
   } finally { await fixtureServer.close(); }
+});
+
+
+test('provider replay survives a new model attempt in the same process, never in the visible history', async () => {
+  const server = await fixture([firstResponse, response([{id:'msg_b',type:'message',role:'assistant',status:'completed',content:[{type:'output_text',text:'Done.'}]}])]);
+  try {
+    const cfg = config(server.url);
+    const session = responses(cfg.model);
+    const one = await events(createModel(cfg, undefined, () => () => {}, session), request());
+    const call = one.find(event => event.type==='item' && event.item.type==='tool_call');
+    assert.ok(call?.type==='item' && call.item.type==='tool_call');
+    const history: Item[] = [call.item,{type:'tool_result',id:'result' as Item['id'],callId:call.item.callId,output:'result',isError:false}];
+    session.retain(history);
+    assert.equal(JSON.stringify(history).includes('opaque-test-only'),false);
+    await events(createModel(cfg, undefined, () => () => {}, session), request(history));
+    assert.match(JSON.stringify(server.bodies[1]!.input), /opaque-test-only/);
+    session.retain([]);
+    assert.doesNotMatch(JSON.stringify(session.encode(request(history),250)), /opaque-test-only/);
+  } finally { await server.close(); }
 });

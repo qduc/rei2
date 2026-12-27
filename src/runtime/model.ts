@@ -82,9 +82,9 @@ function post(model: Config['model'], key: string | undefined, body: string, sig
 
 // A single transport attempt per stream. The upstream driver owns retries and
 // compaction. Buffering one bounded completion avoids executing partial JSON.
-export function createModel(config: Config, key: string | undefined, reserve: Reserve): Model {
+export function createModel(config: Config, key: string | undefined, reserve: Reserve, session?: ReturnType<typeof responses>): Model {
   const { model, limits } = config;
-  const protocol = model.api === 'responses' ? responses(model) : { encode: chatBody.bind(null, model), decode: chatReply };
+  const protocol = model.api === 'responses' ? session ?? responses(model) : { encode: chatBody.bind(null, model), decode: chatReply };
   return {
     ref: { provider: model.api, model: model.name },
     contextWindow: model.contextTokens,

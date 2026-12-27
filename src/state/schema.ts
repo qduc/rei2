@@ -129,4 +129,17 @@ CREATE TABLE reconciliations (
   reservedOutput INTEGER NOT NULL,
   reservedMicros INTEGER NOT NULL
 ) STRICT;
+`, `
+-- Preserve the original debit and applied rates when changing an accounting estimate.
+CREATE TABLE charge_pricing (
+  charge INTEGER PRIMARY KEY REFERENCES charges(id),
+  sourceEvent INTEGER UNIQUE REFERENCES events(id),
+  cachedInput INTEGER NOT NULL CHECK(cachedInput>=0),
+  cacheWrite INTEGER CHECK(cacheWrite>=0),
+  previousMicros INTEGER NOT NULL CHECK(previousMicros>=0),
+  effectiveMicros INTEGER NOT NULL CHECK(effectiveMicros>=0),
+  rates TEXT NOT NULL,
+  created INTEGER NOT NULL,
+  kind TEXT NOT NULL CHECK(kind IN ('settlement','historical'))
+) STRICT;
 `];

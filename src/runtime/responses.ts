@@ -7,7 +7,7 @@ const receipt = z.object({
   object: z.literal('response'),
   usage: z.object({
     input_tokens: tokenCount, output_tokens: tokenCount,
-    input_tokens_details: z.object({ cached_tokens: tokenCount.optional() }).nullish(),
+    input_tokens_details: z.object({ cached_tokens: tokenCount.optional(), cache_write_tokens: tokenCount.optional() }).nullish(),
   }),
 });
 const reasoning = z.object({
@@ -94,7 +94,8 @@ export function responses(model: ModelConfig) {
     if (!parsed.success) badResponse();
     const { usage } = parsed.data;
     const measured = { inputTokens: usage.input_tokens, outputTokens: usage.output_tokens,
-      cachedInputTokens: usage.input_tokens_details?.cached_tokens ?? 0 };
+      cachedInputTokens: usage.input_tokens_details?.cached_tokens ?? 0,
+      ...(usage.input_tokens_details?.cache_write_tokens === undefined ? {} : {cacheWriteTokens: usage.input_tokens_details.cache_write_tokens}) };
     settle(measured);
     const result = completion.safeParse(json);
     if (!result.success) badResponse();

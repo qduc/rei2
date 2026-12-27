@@ -7,6 +7,7 @@ import { restore, snapshot, verify } from './state/backup.ts';
 import { runJob } from './tools/jobs.ts';
 import { loadKeys } from './web/auth.ts';
 import { Store } from './state/db.ts';
+import { repriceCache } from './state/ledger.ts';
 import { evidence, findings, listEvidence } from './state/evidence.ts';
 import { disableSurface, pages, recentFeedback, requestReview, requestSurface, selectVersion, versions } from './state/surfaces.ts';
 import { command, getWork, instruction, status, workRecords } from './state/work.ts';
@@ -49,7 +50,7 @@ async function input() {
 async function main() {
   const [action, arg] = process.argv.slice(2);
   if (!action || action === '--help') {
-    print({ commands: ['once', 'serve', 'status', 'mission', 'message', 'reschedule-wake', 'pause', 'resume', 'stop', 'work', 'evidence', 'findings', 'share', 'review', 'pages', 'activate', 'withdraw', 'disable', 'snapshot', 'restore', 'doctor', 'health', 'audit', 'reconcile'] });
+    print({ commands: ['once', 'serve', 'status', 'mission', 'message', 'reschedule-wake', 'pause', 'resume', 'stop', 'work', 'evidence', 'findings', 'share', 'review', 'pages', 'activate', 'withdraw', 'disable', 'snapshot', 'restore', 'doctor', 'health', 'audit', 'reconcile', 'reprice-cache'] });
     return;
   }
   const config = loadConfig();
@@ -146,6 +147,12 @@ async function main() {
         break;
       }
       case 'audit': print(audit(store, arg ? z.coerce.number().int().positive().parse(arg) : undefined)); break;
+      case 'reprice-cache': {
+        store.acquireWorker();
+        if (arg !== undefined && arg !== 'apply') throw new InputError('Use reprice-cache or reprice-cache apply');
+        print(repriceCache(store, arg === 'apply'));
+        break;
+      }
       case 'reconcile': {
         store.acquireWorker();
         const id = z.coerce.number().int().positive().parse(arg);

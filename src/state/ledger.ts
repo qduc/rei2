@@ -1,5 +1,5 @@
 import type { ModelConfig } from '../config.ts';
-import { PolicyError, StorageError } from '../errors.ts';
+import { InputError, PolicyError, StorageError } from '../errors.ts';
 import type { Reserve } from '../runtime/model.ts';
 import type { Store } from './db.ts';
 
@@ -10,6 +10,18 @@ export function cost(model: ModelConfig, input: number, output: number): number 
   if (pricing.kind === 'local') return 0;
   // One dollar per million tokens equals one microdollar per token.
   return Math.ceil(input * pricing.inputUsdPerMillion + output * pricing.outputUsdPerMillion);
+}
+
+// Cache writes are accounted at the configured non-cached upper rate. A missing
+// or inconsistent cached count never earns a discount. Reserving still uses cost().
+export function cacheCost(model: ModelConfig, input: number, output: number, cached: number, written?: number): number {
+  const { pricing } = model;
+  if (pricing.kind !== 'metered' || !pricing.settlement) return cost(model, input, output);
+  const valid = Number.isSafeInteger(cached) && cached >= 0 && cached <= input ? cached : 0;
+  const rates = pricing.settlement;
+  const writes = written !== undefined && Number.isSafeInteger(written) && written >= 0 && written <= input - valid ? written : input - valid;
+  return Math.ceil((input - valid - writes) * rates.inputUsdPerMillion + writes * (rates.cacheWriteUsdPerMillion ?? rates.inputUsdPerMillion) +
+    valid * rates.cachedInputUsdPerMillion + output * rates.outputUsdPerMillion);
 }
 
 export interface Spend {
@@ -70,14 +82,73 @@ export function reserveAttempt(store: Store, work: number, now = Date.now()): Re
       work, now, model.name, input, output, amount).lastInsertRowid;
   });
   return usage => {
-    const micros = cost(model, usage.inputTokens, usage.outputTokens);
-    const overrun = usage.inputTokens > input || usage.outputTokens > output || micros > amount;
+    const validCache = Number.isSafeInteger(usage.cachedInputTokens) && usage.cachedInputTokens >= 0 && usage.cachedInputTokens <= usage.inputTokens;
+    const cached = validCache ? usage.cachedInputTokens : 0;
+    const validWrites = usage.cacheWriteTokens === undefined || (Number.isSafeInteger(usage.cacheWriteTokens) && usage.cacheWriteTokens >= 0 && usage.cacheWriteTokens <= usage.inputTokens-cached);
+    const invalid = usage.inputTokens > input || usage.outputTokens > output || !validCache || !validWrites;
+    const micros = invalid ? cost(model, usage.inputTokens, usage.outputTokens) : cacheCost(model, usage.inputTokens, usage.outputTokens, cached, usage.cacheWriteTokens);
+    const overrun = invalid || micros > amount;
     store.transaction(() => {
       const changed = store.run('UPDATE charges SET settled=1,input=?,output=?,micros=? WHERE id=? AND settled=0',
         usage.inputTokens, usage.outputTokens, micros, id);
       if (!changed.changes) throw new StorageError('Duplicate settlement');
+      if (model.pricing.kind === 'metered' && model.pricing.settlement) {
+        store.run(`INSERT INTO charge_pricing(charge,sourceEvent,cachedInput,cacheWrite,previousMicros,effectiveMicros,rates,created,kind)
+          VALUES(?,NULL,?,?,?,?,?,?,'settlement')`, id, cached, validWrites ? usage.cacheWriteTokens ?? null : null, amount, micros, JSON.stringify(model.pricing.settlement), Date.now());
+      }
       if (overrun) store.run("UPDATE operator SET mode='stopped',reason='Provider exceeded contract',changed=?", Date.now());
     });
     if (overrun) throw new PolicyError('Provider exceeded contract');
   };
+}
+
+// Offline, operator-only reconciliation of legacy settled debits. Match an entire
+// work's ordered receipts exactly; incomplete or ambiguous work gets no credits.
+// No provider requests, parameter guesses, or modification of historical receipts.
+export function repriceCache(store: Store, apply = false, now = Date.now()) {
+  store.assertWorker();
+  const model = store.config.model;
+  if (model.pricing.kind !== 'metered' || !model.pricing.settlement) throw new InputError('Configure cache-aware settlement rates first');
+  const rates = JSON.stringify(model.pricing.settlement);
+  return store.transaction(() => {
+    if (store.get("SELECT id FROM work WHERE status IN ('running','queued')")) throw new PolicyError('Wait until all work is idle before repricing');
+    const works = store.all<{work: number}>('SELECT DISTINCT work FROM charges ORDER BY work');
+    let corrected = 0, skipped = 0, already = 0, previousMicros = 0, effectiveMicros = 0;
+    for (const { work } of works) {
+      const charges = store.all<{id: number; created: number; model: string; input: number; output: number; micros: number; settled: number; priced: number; reconciled: number}>(
+        `SELECT c.*,p.charge IS NOT NULL AS priced,r.charge IS NOT NULL AS reconciled FROM charges c
+         LEFT JOIN charge_pricing p ON p.charge=c.id LEFT JOIN reconciliations r ON r.charge=c.id WHERE c.work=? ORDER BY c.id`,work);
+      const events = store.all<{id: number; created: number; body: string}>("SELECT id,created,body FROM events WHERE work=? AND type='usage' ORDER BY id", work);
+      const changes: {charge: typeof charges[number]; event: typeof events[number]; cached: number; written: number | null; micros: number}[] = [];
+      let valid = charges.length === events.length;
+      for (let i=0; valid && i<charges.length; i++) {
+        const charge=charges[i]!, event=events[i]!;
+        let usage: {inputTokens?: unknown; outputTokens?: unknown; cachedInputTokens?: unknown; cacheWriteTokens?: unknown};
+        try { usage = JSON.parse(event.body).usage; } catch { valid=false; break; }
+        if (!usage || charge.model !== model.name || charge.settled !== 1 || charge.reconciled ||
+            usage.inputTokens !== charge.input || usage.outputTokens !== charge.output ||
+            !Number.isSafeInteger(usage.cachedInputTokens) || Number(usage.cachedInputTokens)<0 || Number(usage.cachedInputTokens)>charge.input ||
+            event.created<charge.created || (charges[i+1] && event.created>charges[i+1]!.created)) { valid=false; break; }
+        if (charge.priced) continue;
+        const cached=Number(usage.cachedInputTokens);
+        const rawWritten = usage.cacheWriteTokens;
+        if (rawWritten !== undefined && (!Number.isSafeInteger(rawWritten) || Number(rawWritten)<0 || Number(rawWritten)>charge.input-cached)) { valid=false; break; }
+        const written = rawWritten === undefined ? null : Number(rawWritten);
+        const micros=cacheCost(model,charge.input,charge.output,cached,written ?? undefined);
+        if (micros>charge.micros) { valid=false; break; }
+        changes.push({charge,event,cached,written,micros});
+      }
+      if (!valid) { skipped+=charges.filter(c=>!c.priced).length; continue; }
+      already+=charges.filter(c=>c.priced).length;
+      for (const {charge,event,cached,written,micros} of changes) {
+        previousMicros+=charge.micros; effectiveMicros+=micros; corrected++;
+        if (apply) {
+          store.run(`INSERT INTO charge_pricing(charge,sourceEvent,cachedInput,cacheWrite,previousMicros,effectiveMicros,rates,created,kind)
+            VALUES(?,?,?,?,?,?,?,?,'historical')`,charge.id,event.id,cached,written,charge.micros,micros,rates,now);
+          store.run('UPDATE charges SET micros=? WHERE id=? AND settled=1',micros,charge.id);
+        }
+      }
+    }
+    return { applied: apply, corrected, skipped, already, previousMicros, effectiveMicros, creditedMicros: previousMicros-effectiveMicros };
+  });
 }

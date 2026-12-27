@@ -21,6 +21,13 @@ const model = z.strictObject({
       kind: z.literal('metered'),
       inputUsdPerMillion: z.number().positive().max(10_000),
       outputUsdPerMillion: z.number().positive().max(10_000),
+      settlement: z.strictObject({
+        inputUsdPerMillion: z.number().positive().max(10_000),
+        cachedInputUsdPerMillion: z.number().nonnegative().max(10_000),
+        cacheWriteUsdPerMillion: z.number().positive().max(10_000).optional(),
+        outputUsdPerMillion: z.number().positive().max(10_000),
+        reference: z.string().regex(/^[a-zA-Z0-9._:-]{1,128}$/),
+      }).optional(),
     }),
   ]),
 }).superRefine((value, ctx) => {
@@ -30,6 +37,15 @@ const model = z.strictObject({
   if (url.username || url.password || url.search || url.hash ||
       (value.pricing.kind === 'local' ? !loopback || !['http:', 'https:'].includes(url.protocol) : url.protocol !== 'https:')) {
     ctx.addIssue({ code: 'custom', message: 'Expected a loopback local endpoint or metered HTTPS endpoint, without credentials or query' });
+  }
+  if (value.pricing.kind === 'metered' && value.pricing.settlement) {
+    const { settlement, inputUsdPerMillion, outputUsdPerMillion } = value.pricing;
+    if (settlement.inputUsdPerMillion > inputUsdPerMillion ||
+        settlement.cachedInputUsdPerMillion > settlement.inputUsdPerMillion ||
+        (settlement.cacheWriteUsdPerMillion !== undefined && (settlement.cacheWriteUsdPerMillion < settlement.inputUsdPerMillion || settlement.cacheWriteUsdPerMillion > inputUsdPerMillion)) ||
+        settlement.outputUsdPerMillion > outputUsdPerMillion) {
+      ctx.addIssue({ code: 'custom', message: 'Settlement rates must fit worst-case reservation rates' });
+    }
   }
   if (value.maxOutputTokens >= value.contextTokens) {
     ctx.addIssue({ code: 'custom', message: 'Output limit must fit the context' });

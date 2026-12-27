@@ -179,3 +179,11 @@ test('provider replay survives a new model attempt in the same process, never in
     assert.doesNotMatch(JSON.stringify(session.encode(request(history),250)), /opaque-test-only/);
   } finally { await server.close(); }
 });
+
+test('passes cached-read and cache-write counts from Responses receipts', async () => {
+  const fixtureServer=await fixture([response([{type:'message',status:'completed',role:'assistant',content:[{type:'output_text',text:'ok'}]}], 'completed',{input_tokens:200,output_tokens:10,input_tokens_details:{cached_tokens:100,cache_write_tokens:80}})]);
+  const settled:unknown[]=[];
+  try { await events(createModel(config(fixtureServer.url),undefined,()=>u=>settled.push(u)),request());
+    assert.deepEqual(settled,[{inputTokens:200,outputTokens:10,cachedInputTokens:100,cacheWriteTokens:80}]);
+  } finally {await fixtureServer.close();}
+});

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { configSchema } from '../src/config.ts';
 import { PolicyError, StorageError } from '../src/errors.ts';
-import { cost, reserveAttempt, spend } from '../src/state/ledger.ts';
+import { cacheCost, cost, repriceCache, reserveAttempt, spend } from '../src/state/ledger.ts';
 import { Store } from '../src/state/db.ts';
 
 const DAY = 86_400_000;
@@ -107,4 +107,55 @@ test('only one worker can hold the state lease at a time', t => {
   assert.throws(() => second.acquireWorker(), PolicyError);
   store.close();
   assert.doesNotThrow(() => second.acquireWorker());
+});
+
+const settlement = { inputUsdPerMillion: 1.1, cachedInputUsdPerMillion: 0.055, cacheWriteUsdPerMillion: 1.375, outputUsdPerMillion: 5.5, reference: 'terra-test' };
+function priced(t: { after(fn: () => void): void }) {
+  const { config, store } = open(t);
+  store.close();
+  const c = configSchema.parse({...config, model:{...config.model, pricing:{kind:'metered',inputUsdPerMillion:3,outputUsdPerMillion:11,settlement}}});
+  const db = new Store(c); db.acquireWorker(); t.after(()=>db.close()); return {config:c,store:db,work:1};
+}
+test('cache-aware settlement keeps the full worst-case reservation and exact receipt', t => {
+  const {config,store,work}=priced(t);
+  assert.equal(cacheCost(config.model,1000,10,800,100),347);
+  assert.equal(cacheCost(config.model,1000,10,800),374);
+  const settle=reserveAttempt(store,work,day);
+  assert.equal(spend(store,work,day).micros,5888);
+  settle({inputTokens:1000,outputTokens:10,cachedInputTokens:800,cacheWriteTokens:100});
+  assert.equal(spend(store,work,day).micros,347);
+  const row=store.one<{previousMicros:number;effectiveMicros:number;cachedInput:number;cacheWrite:number;kind:string}>('SELECT previousMicros,effectiveMicros,cachedInput,cacheWrite,kind FROM charge_pricing');
+  assert.deepEqual({...row},{previousMicros:5888,effectiveMicros:347,cachedInput:800,cacheWrite:100,kind:'settlement'});
+  assert.throws(()=>settle({inputTokens:1000,outputTokens:10,cachedInputTokens:800}),StorageError);
+});
+test('inconsistent cached counts cannot discount usage or evade the stop', t => {
+  const {store,work}=priced(t);
+  const settle=reserveAttempt(store,work,day);
+  assert.throws(()=>settle({inputTokens:1000,outputTokens:10,cachedInputTokens:1001}),PolicyError);
+  assert.equal(spend(store,work,day).micros,3110);
+  assert.equal(store.one<{mode:string}>('SELECT mode FROM operator').mode,'stopped');
+});
+test('historical correction only credits complete matched receipts, preserves the original debit, and is idempotent',t=>{
+  const {store,work}=priced(t);
+  store.run("UPDATE work SET status='completed' WHERE id=?",work);
+  const add=(id:number,created:number,input:number,output:number,cached:number)=>{
+    if(id>1) store.run("INSERT INTO work(id,kind,prompt,due,created,status) VALUES(?,'once','test',0,0,'completed')",id);
+    store.run('INSERT INTO charges(work,created,model,input,output,micros,settled) VALUES(?,?,?,?,?,?,1)',id,created,'metered-test',input,output,input*3+output*11);
+    store.run("INSERT INTO events(work,attempt,type,body,created) VALUES(?,1,'usage',?,?)",id,JSON.stringify({usage:{inputTokens:input,outputTokens:output,cachedInputTokens:cached}}),created+1);
+  };
+  add(1,day,1000,10,800);add(2,day+100,1000,10,1001);
+  store.run("INSERT INTO charges(work,created,model,input,output,micros,settled) VALUES(2,?,'metered-test',1000,10,3110,1)",day+102);
+  const trial=spend(store,work,day).micros;
+  assert.deepEqual(repriceCache(store,false,day),{applied:false,corrected:1,skipped:2,already:0,previousMicros:3110,effectiveMicros:374,creditedMicros:2736});
+  assert.equal(spend(store,work,day).micros,trial);
+  assert.equal(repriceCache(store,true,day).creditedMicros,2736);
+  assert.equal(spend(store,work,day).micros,trial-2736);
+  assert.equal(repriceCache(store,true,day).corrected,0);
+  const row=store.one<{previousMicros:number;effectiveMicros:number;sourceEvent:number;cachedInput:number}>('SELECT previousMicros,effectiveMicros,sourceEvent,cachedInput FROM charge_pricing');
+  assert.deepEqual({...row},{previousMicros:3110,effectiveMicros:374,sourceEvent:1,cachedInput:800});
+  assert.equal(store.one<{n:number}>('SELECT count(*) AS n FROM charges').n,3);
+});
+test('settlement configuration rejects rates that exceed reservation',t=>{
+  const {config}=priced(t);
+  assert.throws(()=>configSchema.parse({...config,model:{...config.model,pricing:{kind:'metered',inputUsdPerMillion:1,outputUsdPerMillion:2,settlement}}}),/settlement/i);
 });

@@ -193,3 +193,21 @@ test('explicit standard request and provider processing tier are captured for se
   const f=await fixture([result]);const settled:unknown[]=[];
   try {const c=config(f.url);const model=createModel({...c,model:{...c.model,serviceTier:'default'}},undefined,()=>u=>settled.push(u));await events(model,request());assert.equal(f.bodies[0]?.service_tier,'default');assert.equal((settled[0] as {serviceTier:string}).serviceTier,'default');}finally{await f.close();}
 });
+
+test('Flex selects the explicit tier and recognizes only an unbilled capacity rejection',async()=>{
+  let requests=0; const server=createServer((req,res)=>{req.resume();req.on('end',()=>{requests++;res.writeHead(429,{'content-type':'application/json','retry-after':'300'});res.end(JSON.stringify({error:{code:requests===1?'flex_unavailable':'rate_limit_exceeded'}}));});});
+  await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));
+  const cfg=config(`http://127.0.0.1:${(server.address() as AddressInfo).port}/v1/responses`);const settled:unknown[]=[];
+  const model=createModel({...cfg,model:{...cfg.model,serviceTier:'flex'}},undefined,()=>u=>settled.push(u));
+  try {
+    await assert.rejects(()=>events(model,request()),e=>{const error=e as {retryAfterMs:number;retryable:boolean;message:string};assert.equal(error.retryAfterMs,300000);assert.equal(error.retryable,true);assert.match(error.message,/unbilled/);return true;});
+    assert.deepEqual(settled,[{inputTokens:0,outputTokens:0,cachedInputTokens:0,serviceTier:'flex',noChargeReason:'flex_unavailable'}]);
+    await assert.rejects(()=>events(model,request()),e=>{assert.match((e as Error).message,/Model HTTP 429/);assert.equal((e as {retryable:boolean}).retryable,false);return true;});assert.equal(settled.length,1);assert.equal(requests,2);
+  } finally {await new Promise<void>(r=>server.close(()=>r()));}
+});
+
+test('successful Flex receipt preserves the returned tier and configured discounted pricing identity',async()=>{
+  const result={...response([{type:'message',status:'completed',role:'assistant',content:[{type:'output_text',text:'ok'}]}]),service_tier:'flex'};
+  const f=await fixture([result]);const settled:unknown[]=[];
+  try {const c=config(f.url);const cfg=configSchema.parse({...c,model:{...c.model,serviceTier:'flex'}});const model=createModel(cfg,undefined,()=>u=>settled.push(u));await events(model,request());assert.equal(f.bodies[0]?.service_tier,'flex');assert.equal((settled[0] as {serviceTier:string}).serviceTier,'flex');}finally{await f.close();}
+});

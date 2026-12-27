@@ -195,7 +195,7 @@ export function startWork(store: Store, once?: string): Work | undefined {
 }
 
 export function finishWork(store: Store, work: Work, state: 'completed' | 'failed' | 'blocked' | 'cancelled',
-  reason: string | null, output: string | null, retry = false) {
+  reason: string | null, output: string | null, retry = false, retryAfterMs = 0) {
   store.assertWorker();
   return store.transaction(() => {
     const interruption = getWork(store, work.id)?.interruption;
@@ -207,10 +207,12 @@ export function finishWork(store: Store, work: Work, state: 'completed' | 'faile
     }
     const pending = store.get('SELECT id FROM actions WHERE work=? AND result IS NULL', work.id);
     if (pending) { state = 'blocked'; reason = 'Uncertain tool outcome. Operator review required'; }
-    const retrying = !pending && retry && work.kind !== 'once' && work.attempts < store.config.limits.maxAttempts;
     const now = Date.now();
+    const retryDue=now+Math.max(1_000*2**work.attempts, Number.isFinite(retryAfterMs) ? Math.max(0,retryAfterMs) : 0);
+    const retrying = !pending && retry && work.kind !== 'once' && work.attempts < store.config.limits.maxAttempts &&
+      (!store.config.trialEndsAt || retryDue<Date.parse(store.config.trialEndsAt));
     const final = retrying ? 'queued' : state;
-    const due = retrying ? now + 1_000 * 2 ** work.attempts : work.due;
+    const due = retrying ? retryDue : work.due;
     const update = store.run(`UPDATE work SET status=?,reason=?,output=?,finished=?,due=?
       WHERE id=? AND attempts=? AND status='running'`, final, reason, output, retrying ? null : now, due, work.id, work.attempts);
     if (!update.changes) throw new PolicyError('Stale worker completion');

@@ -125,3 +125,13 @@ test('reconcile lost usage receipt only with stopped mode and exclusive lease, e
     assert.equal(reopened.one<{ mode: string }>('SELECT mode FROM operator').mode, 'stopped');
   } finally { reopened.close(); }
 });
+
+test('durable retry honors provider backoff without exceeding trial expiry',t=>{
+  const {store}=setup(t);let now=1000;t.mock.method(Date,'now',()=>now);
+  command(store,'local',{type:'message',text:'research'},'retry-after');const first=startWork(store)!;
+  assert.equal(finishWork(store,first,'failed','flex unavailable',null,true,300000),'queued');
+  assert.equal(store.one<{due:number}>('SELECT due FROM work WHERE id=?',first.id).due,301000);
+  now=301000;const next=startWork(store)!;
+  const far=Date.parse(store.config.trialEndsAt!)-now+1;
+  assert.equal(finishWork(store,next,'failed','flex unavailable',null,true,far),'failed');
+});

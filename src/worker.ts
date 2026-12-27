@@ -160,7 +160,8 @@ export async function executeWork(store: Store, work: Work, shutdown: AbortSigna
     const retry = !failure && !timeout.aborted && (shutdown.aborted ||
       (interrupted && operator(store).mode === 'paused') || (result.kind === 'failed' && result.error.retryable));
     const state = finishWork(store, work, completed ? 'completed' : failure || result.kind === 'interrupted' ?
-      'blocked' : interrupted ? 'cancelled' : 'failed', reason, completed ? output.text : null, retry);
+      'blocked' : interrupted ? 'cancelled' : 'failed', reason, completed ? output.text : null, retry,
+      result.kind === 'failed' ? result.error.retryAfterMs : undefined);
     const used = spend(store, work.id);
     const evidence = store.all<{id: number; digest: string}>('SELECT id,digest FROM evidence WHERE work=? ORDER BY id', work.id);
     const saved = getWork(store, work.id)!;

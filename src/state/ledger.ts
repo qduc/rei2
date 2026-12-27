@@ -95,7 +95,7 @@ export function reserveAttempt(store: Store, work: number, now = Date.now()): Re
       if (!changed.changes) throw new StorageError('Duplicate settlement');
       if (model.pricing.kind === 'metered' && model.pricing.settlement) {
         store.run(`INSERT INTO charge_pricing(charge,sourceEvent,cachedInput,cacheWrite,previousMicros,effectiveMicros,rates,created,kind)
-          VALUES(?,NULL,?,?,?,?,?,?,'settlement')`, id, cached, validWrites ? usage.cacheWriteTokens ?? null : null, amount, micros, JSON.stringify({...model.pricing.settlement, ...(model.serviceTier ? {requestedServiceTier:model.serviceTier, actualServiceTier:usage.serviceTier ?? null} : {}), ...(invalid ? {fallbackToReservationRates:true} : {})}), Date.now());
+          VALUES(?,NULL,?,?,?,?,?,?,'settlement')`, id, cached, validWrites ? usage.cacheWriteTokens ?? null : null, amount, micros, JSON.stringify({...model.pricing.settlement, ...(model.serviceTier ? {requestedServiceTier:model.serviceTier, actualServiceTier:usage.serviceTier ?? null} : {}), ...(invalid ? {fallbackToReservationRates:true} : {}), ...(usage.noChargeReason ? {noChargeReason:usage.noChargeReason} : {})}), Date.now());
       }
       if (overrun) store.run("UPDATE operator SET mode='stopped',reason='Provider exceeded contract',changed=?", Date.now());
     });

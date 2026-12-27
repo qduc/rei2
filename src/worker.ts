@@ -79,6 +79,12 @@ function researchTurn(ctx: Context) {
   if (work.kind !== 'once') {
     if (work.mission) instructions.push('Mission: ' + store.one<{text: string}>('SELECT text FROM missions WHERE id=?', work.mission).text);
     instructions.push('Keep useful evidence. Cite evidence by ID. Identical tool calls reuse a cached result within this work item. Prior reports describe earlier work. Use only the latest Current visit state for current allowances, clock and tool availability.');
+    if (store.config.voyager) instructions.push(
+      'Voyager mode: choose your own direction and when to end a visit. The founding mission is a purpose, not a prescribed research question. A queued question is your own earlier plan; revise, pivot or abandon it if something more useful emerges.',
+      'You own your research workspace: save durable notes, methods and reusable procedures, revisit and refine them; when an isolated experiment is offered, use it to test hypotheses and validate procedures. Preserve evidence, distinguish simulations from observations, and do not mistake more activity for progress.',
+      'You may take a brief or long sleep, or finish without scheduling another wake and remain dormant until new authorized input. There is no obligation to use the full budget or stay active. Weigh the cost of a cold prompt cache against the usefulness of work, but never schedule only for cache warmth.',
+      'Host configuration, access grants, credentials, budgets, trial expiry and operator stop controls are not yours to change. Do not attempt to change them.',
+    );
     // The mutable budget, clock and wake details belong at the end of the
     // conversation, not in the system prefix (which would invalidate caches).
     const { model, limits, trialEndsAt } = store.config;
@@ -95,7 +101,7 @@ function researchTurn(ctx: Context) {
       'You may pursue a useful next question with schedule_wake. Use a delay between ' + limits.minWakeSeconds + ' and ' + limits.maxWakeSeconds + ' seconds. Do not wake solely to keep a cache warm. A stated plan has no effect without a successful tool call. Without a wake you sleep until new input.' :
       'No further wake is available. Finish this visit and wait for new input.');
     if (work.kind === 'wake') visit.push('This is the scheduled wake due ' + new Date(work.due).toISOString() +
-        '. Investigate the saved question now. Take fresh observations where possible.');
+        '. ' + (store.config.voyager ? 'This was your prior planned question; feel free to revisit it, change direction or stop. Take fresh observations where useful.' : 'Investigate the saved question now. Take fresh observations where possible.'));
     visit.push('Current UTC time: ' + new Date(now).toISOString());
   }
   if (work.attempts > 1) {

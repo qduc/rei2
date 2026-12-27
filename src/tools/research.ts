@@ -7,7 +7,7 @@ import { enqueue } from '../state/work.ts';
 import { readText } from './read.ts';
 import { fetchTool } from './fetch.ts';
 import { designTool } from './canvas.ts';
-import { experimentTool } from './jobs.ts';
+import { experimentTool, scriptSchema } from './jobs.ts';
 import { tool, type Context } from './registry.ts';
 
 const id = z.int().positive();
@@ -58,6 +58,13 @@ export function researchTools(ctx: Context): Tool[] {
     tools.push(designTool(ctx));
   }
   if (store.config.execution) tools.push(experimentTool(ctx, store.config.execution));
+  if (store.config.voyager) tools.push(
+    tool(ctx, 'save_procedure', 'Save a versioned reusable research procedure to your private workspace. A new save creates a new immutable evidence ID. A saved procedure is not a finding and is not executed automatically.',
+      z.strictObject({ title, python: scriptSchema, purpose: z.string().trim().min(1).max(1500) }),
+      async input => ({ output: 'Procedure saved; retrieve by ID or find_evidence. Test it before relying on it.',
+        evidence: { kind: 'note', title: 'Procedure: ' + input.title, content: input.python,
+          source: { author: 'agent', procedure: true, language: 'python', purpose: input.purpose } } })),
+  );
 
   tools.push(
     tool(ctx, 'save_note', 'Preserve a note, method or question for future work.',

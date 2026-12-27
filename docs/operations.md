@@ -221,3 +221,30 @@ For legacy charges, stop the service while all work is idle, back up the databas
 An explicit Responses `model.serviceTier: "default"` selects Standard rather than the project's automatic tier. Record the actual returned tier. A missing or different tier is conservatively charged at reservation rates and stops the operator rather than silently using discounted settlement. For a known, reviewed tariff correction after previous cache reconciliation, an offline operator can use `sudo rei2 review-cache-rates <review-reference>` then append `apply` after checking the preview. It preserves earlier pricing rows alongside a unique review receipt. Never use this to apportion aggregate charges across unrelated usage; only apply when provider scope and tariff evidence justify it. The old provider usage rows remain unchanged.
 
 For a supported Responses model, set `model.serviceTier: "flex"` with the verified Flex tariff and a longer request deadline. The ledger keeps the original full-window reservation and validates returned processing tier. Only OpenAI's documented HTTP 429 `flex_unavailable` response settles as zero; other errors retain their reservations. Work retry obeys provider delay, configured attempt ceiling and trial expiry, and never silently falls back to Standard. Do not reprice older Standard-tier requests when switching to Flex.
+
+
+## Voyager autonomy (opt-in)
+
+Set `voyager: true` in the operator-owned configuration to let Rei2 explicitly
+choose its research direction, revise a prior plan, take longer breaks, or end
+without scheduling a wake. The existing mission and completed history remain.
+Choose operator-owned `limits.minWakeSeconds` and `limits.maxWakeSeconds` to
+permit the desired range; the actual trial deadline, spending guard and operator
+stop always take precedence. No synthetic wake is scheduled. Ordinary completed
+work with no queued follow-up is intentional dormancy, not an outage.
+
+Rei2 may save Python procedures using `save_procedure`; each version is an
+immutable note with a digest, purpose and evidence ID. Notes alone cannot support
+a finding. Where the operator has independently configured and verified the
+isolated runner, `experiment` accepts a saved `procedureId` instead of raw Python
+or shell. The job records the exact procedure ID and digest, exit status, output
+and any independently authorized input snapshot. The code is never evaluated
+inside the research host process. No host files, network, credentials, Docker
+socket, model-selected mounts, permission edits or persistent scratch directory
+are exposed to the job. To preserve useful work, save results and new procedure
+versions through the normal evidence tools. Leaving the execution grant absent
+still permits durable procedure notes, but never runs them.
+
+For production, use the [isolated runner](runner.md), verify its actual cgroup
+limits and forced command before enabling execution, and do not expose a raw
+host Docker socket. The Voyager flag does not itself grant execution or access.

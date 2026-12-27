@@ -160,21 +160,30 @@ export async function runJob(target: Execution, raw: string, signal: AbortSignal
 export function experimentTool(ctx: Context, target: Execution) {
   const description = 'Run one offline experiment (60 s, 192 MiB). For Python use the python field with raw source. ' +
     'Python 3 standard library only, including csv and statistics. No pandas, NumPy, network or package installs. ' +
-    'For a POSIX shell use script instead. Supply exactly one field. Print measurements and check the exit code.';
+    'For a POSIX shell use script instead. Supply exactly one code source. Print measurements and check the exit code.';
   const code = z.strictObject({
     python: scriptSchema.describe('Raw Python code, without shell commands or code fences.').optional(),
     script: scriptSchema.describe('POSIX shell script. Omit when using python.').optional(),
   });
-  const argsSchema = target.allowEvidence ? code.extend({
-    evidenceId: z.int().positive().optional().describe('Attach a saved observation by ID. Read its exact bytes via REI_INPUT instead of copying data into code.'),
+  const baseSchema = ctx.store.config.voyager ? code.extend({
+    procedureId: z.int().positive().optional().describe('Run the exact saved Python procedure evidence ID instead of providing raw code.'),
   }) : code;
-  const schema = argsSchema.refine(args => (args.python === undefined) !== (args.script === undefined));
+  const argsSchema = target.allowEvidence ? baseSchema.extend({
+    evidenceId: z.int().positive().optional().describe('Attach a saved observation by ID. Read its exact bytes via REI_INPUT instead of copying data into code.'),
+  }) : baseSchema;
+  const schema = argsSchema.refine(args => [args.python, args.script, 'procedureId' in args ? args.procedureId : undefined]
+    .filter(value => value !== undefined).length === 1);
   return tool(ctx, 'experiment', description + (target.allowEvidence ?
     ' With evidenceId, the only input is the read-only snapshot (up to 256000 bytes). ' +
-    'Use import os and open(os.environ["REI_INPUT"]) in Python. The original filename is unavailable.' : ''),
+    'Use import os and open(os.environ["REI_INPUT"]) in Python. The original filename is unavailable.' : '') +
+    (ctx.store.config.voyager ? ' Alternatively, use procedureId to run an exact saved Python procedure. Supply exactly one of python, script, or procedureId.' : ''),
     schema, async (args, signal) => {
-      const script = args.python ?? args.script!;
-      const language = args.python === undefined ? 'shell' : 'python';
+      const procedure = 'procedureId' in args && typeof args.procedureId === 'number' ? evidence(ctx.store, args.procedureId) : undefined;
+      if (procedure && (procedure.kind !== 'note' || procedure.source.author !== 'agent' ||
+          procedure.source.procedure !== true || procedure.source.language !== 'python' || !scriptSchema.safeParse(procedure.content).success))
+        throw new InputError('Evidence is not a saved Python procedure');
+      const script = procedure?.content ?? args.python ?? args.script!;
+      const language = procedure || args.python !== undefined ? 'python' : 'shell';
       const item = 'evidenceId' in args && typeof args.evidenceId === 'number' ? evidence(ctx.store, args.evidenceId) : undefined;
       if (item && !observation.safeParse(item.content).success) throw new InputError('Experiment input exceeds 256000 bytes');
       const result = await runJob(target, script, signal, item?.content, language);
@@ -195,6 +204,7 @@ export function experimentTool(ctx: Context, target: Execution) {
       return { output, evidence: {
         kind: 'experiment', title: 'Experiment (exit ' + result.exitCode + ')',
         content, source: { language, script, image, target: target.kind, timeoutSeconds,
+          ...(procedure && { procedure: { id: procedure.id, digest: procedure.digest } }),
           ...(item && { input: { id: item.id, digest: item.digest } }) },
       } };
     });

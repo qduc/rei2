@@ -98,6 +98,7 @@ const http = z.strictObject({
 
 export const configSchema = z.strictObject({
   stateDir: absolute,
+  voyager: z.boolean().optional(),
   http: http.optional(),
   model,
   limits,

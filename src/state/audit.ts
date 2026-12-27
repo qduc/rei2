@@ -17,7 +17,7 @@ export function attemptRecord(store: Store, kind: string) {
     model: { name: model.name, contextTokens: model.contextTokens, maxOutputTokens: model.maxOutputTokens,
       maxRequestBytes: model.maxRequestBytes, api: model.api,
       tokenField: model.api === 'responses' ? 'max_output_tokens' : model.tokenField,
-      reasoningEffort: model.reasoningEffort ?? null, pricing: model.pricing },
+      reasoningEffort: model.reasoningEffort ?? null, ...(model.serviceTier ? {serviceTier:model.serviceTier} : {}), pricing: model.pricing },
     grants: {
       files: !!readRoot && (research || kind === 'once'),
       fetchHosts: research ? fetchHosts : [], execution: research ? execution?.kind ?? null : null,
@@ -56,6 +56,7 @@ export function audit(store: Store, id?: number) {
       json_extract(result,'$.isError') AS failed FROM actions WHERE work=? ORDER BY id`, id),
     evidence: store.all('SELECT id,kind,digest FROM evidence WHERE work=? ORDER BY id', id),
     findings: workFindings(store, id),
+    chargeRateReviews: store.all(`SELECT r.* FROM charge_rate_reviews r JOIN charges c ON c.id=r.charge WHERE c.work=? ORDER BY r.charge`, id),
     chargePricing: store.all(`SELECT p.* FROM charge_pricing p JOIN charges c ON c.id=p.charge WHERE c.work=? ORDER BY p.charge`, id),
     charges: store.all(`SELECT c.*,r.reference,r.created AS reviewed,r.reservedInput,r.reservedOutput,r.reservedMicros
       FROM charges c LEFT JOIN reconciliations r ON c.id=r.charge WHERE c.work=? ORDER BY c.id`, id),

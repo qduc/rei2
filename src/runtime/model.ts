@@ -26,7 +26,8 @@ const responseSchema = z.object({
   usage: z.object({ prompt_tokens: tokenCount, completion_tokens: tokenCount }),
 });
 
-export type Reserve = () => (usage: Usage) => void;
+export type ReceiptUsage = Usage & { serviceTier?: string | null };
+export type Reserve = () => (usage: ReceiptUsage) => void;
 
 function chatReply(json: unknown, settle: (usage: Usage) => void) {
   const parsed = responseSchema.safeParse(json);

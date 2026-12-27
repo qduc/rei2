@@ -142,4 +142,14 @@ CREATE TABLE charge_pricing (
   created INTEGER NOT NULL,
   kind TEXT NOT NULL CHECK(kind IN ('settlement','historical'))
 ) STRICT;
+`, `
+-- A separately reviewed tariff leaves every earlier accounting record intact.
+CREATE TABLE charge_rate_reviews (
+  charge INTEGER PRIMARY KEY REFERENCES charge_pricing(charge),
+  previousMicros INTEGER NOT NULL CHECK(previousMicros>=0),
+  effectiveMicros INTEGER NOT NULL CHECK(effectiveMicros>=0),
+  rates TEXT NOT NULL,
+  reference TEXT NOT NULL,
+  created INTEGER NOT NULL
+) STRICT;
 `];

@@ -7,7 +7,7 @@ import { restore, snapshot, verify } from './state/backup.ts';
 import { runJob } from './tools/jobs.ts';
 import { loadKeys } from './web/auth.ts';
 import { Store } from './state/db.ts';
-import { repriceCache } from './state/ledger.ts';
+import { repriceCache, reviewCacheRates } from './state/ledger.ts';
 import { evidence, findings, listEvidence } from './state/evidence.ts';
 import { disableSurface, pages, recentFeedback, requestReview, requestSurface, selectVersion, versions } from './state/surfaces.ts';
 import { command, getWork, instruction, status, workRecords } from './state/work.ts';
@@ -50,7 +50,7 @@ async function input() {
 async function main() {
   const [action, arg] = process.argv.slice(2);
   if (!action || action === '--help') {
-    print({ commands: ['once', 'serve', 'status', 'mission', 'message', 'reschedule-wake', 'pause', 'resume', 'stop', 'work', 'evidence', 'findings', 'share', 'review', 'pages', 'activate', 'withdraw', 'disable', 'snapshot', 'restore', 'doctor', 'health', 'audit', 'reconcile', 'reprice-cache'] });
+    print({ commands: ['once', 'serve', 'status', 'mission', 'message', 'reschedule-wake', 'pause', 'resume', 'stop', 'work', 'evidence', 'findings', 'share', 'review', 'pages', 'activate', 'withdraw', 'disable', 'snapshot', 'restore', 'doctor', 'health', 'audit', 'reconcile', 'reprice-cache', 'review-cache-rates'] });
     return;
   }
   const config = loadConfig();
@@ -147,6 +147,13 @@ async function main() {
         break;
       }
       case 'audit': print(audit(store, arg ? z.coerce.number().int().positive().parse(arg) : undefined)); break;
+      case 'review-cache-rates': {
+        store.acquireWorker();
+        const reference=z.string().min(1).parse(arg);
+        if (process.argv[4] !== undefined && process.argv[4] !== 'apply') throw new InputError('Use review-cache-rates reference [apply]');
+        print(reviewCacheRates(store,reference,process.argv[4] === 'apply'));
+        break;
+      }
       case 'reprice-cache': {
         store.acquireWorker();
         if (arg !== undefined && arg !== 'apply') throw new InputError('Use reprice-cache or reprice-cache apply');

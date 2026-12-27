@@ -9,6 +9,7 @@ const allowance = z.int().min(0).max(1_000_000_000_000);
 const model = z.strictObject({
   url: z.url(),
   api: z.enum(['chat-completions', 'responses']).default('chat-completions'),
+  serviceTier: z.literal('default').optional(),
   name: z.string().min(1).max(200),
   contextTokens: z.int().min(1024).max(2_000_000),
   maxOutputTokens: small(100_000).default(1024),
@@ -47,6 +48,7 @@ const model = z.strictObject({
       ctx.addIssue({ code: 'custom', message: 'Settlement rates must fit worst-case reservation rates' });
     }
   }
+  if (value.serviceTier && value.api !== 'responses') ctx.addIssue({ code:'custom', message:'Explicit standard tier is supported for Responses only' });
   if (value.maxOutputTokens >= value.contextTokens) {
     ctx.addIssue({ code: 'custom', message: 'Output limit must fit the context' });
   }

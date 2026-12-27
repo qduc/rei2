@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { configSchema } from '../src/config.ts';
 import { PolicyError, StorageError } from '../src/errors.ts';
-import { cacheCost, cost, repriceCache, reserveAttempt, spend } from '../src/state/ledger.ts';
+import { cacheCost, cost, repriceCache, reviewCacheRates, reserveAttempt, spend } from '../src/state/ledger.ts';
 import { Store } from '../src/state/db.ts';
 
 const DAY = 86_400_000;
@@ -158,4 +158,26 @@ test('historical correction only credits complete matched receipts, preserves th
 test('settlement configuration rejects rates that exceed reservation',t=>{
   const {config}=priced(t);
   assert.throws(()=>configSchema.parse({...config,model:{...config.model,pricing:{kind:'metered',inputUsdPerMillion:1,outputUsdPerMillion:2,settlement}}}),/settlement/i);
+});
+
+test('standard-tier settlement stops on an unexpected or missing provider tier',t=>{
+  const {config,store}=priced(t);store.close();
+  const c=configSchema.parse({...config,model:{...config.model,api:'responses',serviceTier:'default'}});
+  const db=new Store(c);db.acquireWorker();t.after(()=>db.close());
+  const settle=reserveAttempt(db,1,day);
+  assert.throws(()=>settle({inputTokens:1000,outputTokens:10,cachedInputTokens:800,serviceTier:'priority'}),PolicyError);
+  assert.equal(spend(db,1,day).micros,3110);
+  const audit=db.one<{rates:string}>('SELECT rates FROM charge_pricing');assert.equal(JSON.parse(audit.rates).fallbackToReservationRates,true);
+});
+test('reviewed exact tariff retains the earlier correction and cannot double-credit',t=>{
+  const {config,store}=priced(t);const debit=reserveAttempt(store,1,day);debit({inputTokens:1000,outputTokens:10,cachedInputTokens:800,cacheWriteTokens:100});
+  store.run("UPDATE work SET status='completed' WHERE id=1");store.close();
+  const cfg=configSchema.parse({...config,model:{...config.model,pricing:{kind:'metered',inputUsdPerMillion:3,outputUsdPerMillion:11,settlement:{inputUsdPerMillion:1,cachedInputUsdPerMillion:0.05,cacheWriteUsdPerMillion:1.25,outputUsdPerMillion:5,reference:'terra-standard'}}}});
+  const db=new Store(cfg);db.acquireWorker();t.after(()=>db.close());
+  const p=db.one<{effectiveMicros:number}>('SELECT effectiveMicros FROM charge_pricing');assert.equal(p.effectiveMicros,347);
+  const dry=reviewCacheRates(db,'owner-dashboard',false,day);assert.equal(dry.creditedMicros,32);assert.equal(spend(db,1,day).micros,347);
+  const result=reviewCacheRates(db,'owner-dashboard',true,day);assert.equal(result.effectiveMicros,315);assert.equal(spend(db,1,day).micros,315);
+  assert.equal(db.one<{effectiveMicros:number}>('SELECT effectiveMicros FROM charge_pricing').effectiveMicros,347);
+  assert.equal(db.one<{previousMicros:number}>('SELECT previousMicros FROM charge_rate_reviews').previousMicros,347);
+  assert.equal(reviewCacheRates(db,'owner-dashboard',true,day).corrected,0);
 });

@@ -1,10 +1,12 @@
-import type { Item, ItemId, ModelRequest, Usage } from '@qduc/agent-core';
+import type { Item, ItemId, ModelRequest } from '@qduc/agent-core';
 import { z } from 'zod';
 import type { ModelConfig } from '../config.ts';
+import type { ReceiptUsage } from './model.ts';
 import { assistant, badResponse, callId, tokenCount, toolCall, toolName } from './output.ts';
 
 const receipt = z.object({
   object: z.literal('response'),
+  service_tier: z.string().nullish(),
   usage: z.object({
     input_tokens: tokenCount, output_tokens: tokenCount,
     input_tokens_details: z.object({ cached_tokens: tokenCount.optional(), cache_write_tokens: tokenCount.optional() }).nullish(),
@@ -83,18 +85,20 @@ export function responses(model: ModelConfig) {
       model: model.name, instructions: request.instructions, input, store: false, stream: false,
       max_output_tokens: maxOutputTokens, include: ['reasoning.encrypted_content'],
       reasoning: model.reasoningEffort ? { effort: model.reasoningEffort } : undefined,
+      ...(model.serviceTier ? {service_tier: model.serviceTier} : {}),
       ...(tools.length ? { tools, parallel_tool_calls: false } : {}),
     };
   }
 
-  function decode(json: unknown, settle: (usage: Usage) => void) {
+  function decode(json: unknown, settle: (usage: ReceiptUsage) => void) {
     // Truncation can still be billable. Settle a complete usage receipt even
     // when the output is unusable, before releasing any part of the batch.
     const parsed = receipt.safeParse(json);
     if (!parsed.success) badResponse();
     const { usage } = parsed.data;
-    const measured = { inputTokens: usage.input_tokens, outputTokens: usage.output_tokens,
+    const measured: ReceiptUsage = { inputTokens: usage.input_tokens, outputTokens: usage.output_tokens,
       cachedInputTokens: usage.input_tokens_details?.cached_tokens ?? 0,
+      ...(model.serviceTier ? {serviceTier: parsed.data.service_tier ?? null} : {}),
       ...(usage.input_tokens_details?.cache_write_tokens === undefined ? {} : {cacheWriteTokens: usage.input_tokens_details.cache_write_tokens}) };
     settle(measured);
     const result = completion.safeParse(json);

@@ -85,7 +85,8 @@ export function reserveAttempt(store: Store, work: number, now = Date.now()): Re
     const validCache = Number.isSafeInteger(usage.cachedInputTokens) && usage.cachedInputTokens >= 0 && usage.cachedInputTokens <= usage.inputTokens;
     const cached = validCache ? usage.cachedInputTokens : 0;
     const validWrites = usage.cacheWriteTokens === undefined || (Number.isSafeInteger(usage.cacheWriteTokens) && usage.cacheWriteTokens >= 0 && usage.cacheWriteTokens <= usage.inputTokens-cached);
-    const invalid = usage.inputTokens > input || usage.outputTokens > output || !validCache || !validWrites;
+    const invalid = usage.inputTokens > input || usage.outputTokens > output || !validCache || !validWrites ||
+      (model.serviceTier !== undefined && usage.serviceTier !== model.serviceTier);
     const micros = invalid ? cost(model, usage.inputTokens, usage.outputTokens) : cacheCost(model, usage.inputTokens, usage.outputTokens, cached, usage.cacheWriteTokens);
     const overrun = invalid || micros > amount;
     store.transaction(() => {
@@ -94,7 +95,7 @@ export function reserveAttempt(store: Store, work: number, now = Date.now()): Re
       if (!changed.changes) throw new StorageError('Duplicate settlement');
       if (model.pricing.kind === 'metered' && model.pricing.settlement) {
         store.run(`INSERT INTO charge_pricing(charge,sourceEvent,cachedInput,cacheWrite,previousMicros,effectiveMicros,rates,created,kind)
-          VALUES(?,NULL,?,?,?,?,?,?,'settlement')`, id, cached, validWrites ? usage.cacheWriteTokens ?? null : null, amount, micros, JSON.stringify(model.pricing.settlement), Date.now());
+          VALUES(?,NULL,?,?,?,?,?,?,'settlement')`, id, cached, validWrites ? usage.cacheWriteTokens ?? null : null, amount, micros, JSON.stringify({...model.pricing.settlement, ...(model.serviceTier ? {requestedServiceTier:model.serviceTier, actualServiceTier:usage.serviceTier ?? null} : {}), ...(invalid ? {fallbackToReservationRates:true} : {})}), Date.now());
       }
       if (overrun) store.run("UPDATE operator SET mode='stopped',reason='Provider exceeded contract',changed=?", Date.now());
     });
@@ -150,5 +151,38 @@ export function repriceCache(store: Store, apply = false, now = Date.now()) {
       }
     }
     return { applied: apply, corrected, skipped, already, previousMicros, effectiveMicros, creditedMicros: previousMicros-effectiveMicros };
+  });
+}
+
+// A one-time reviewed tariff correction to existing cache-priced charges. Never
+// alter earlier receipts or earlier review records. Only an offline operator
+// may apply explicit reviewed evidence. The current configured settlement rates
+// must be compatible with the observed provider tariff.
+export function reviewCacheRates(store: Store, reference: string, apply = false, now = Date.now()) {
+  store.assertWorker();
+  if (!/^[a-zA-Z0-9._:-]{1,128}$/.test(reference)) throw new InputError('Invalid provider review reference');
+  const model=store.config.model;
+  if (model.pricing.kind !== 'metered' || !model.pricing.settlement) throw new InputError('Configure reviewed settlement rates');
+  const settlement=model.pricing.settlement;
+  const rates=JSON.stringify(settlement);
+  return store.transaction(()=>{
+    if (store.get("SELECT id FROM work WHERE status='running'")) throw new PolicyError('Wait until active work has ended');
+    const rows=store.all<{id:number;model:string;input:number;output:number;micros:number;settled:number;cachedInput:number;cacheWrite:number|null;effectiveMicros:number;rates:string;reviewed:number}>(
+      `SELECT c.*,p.cachedInput,p.cacheWrite,p.effectiveMicros,p.rates,r.charge IS NOT NULL AS reviewed
+       FROM charges c JOIN charge_pricing p ON c.id=p.charge LEFT JOIN charge_rate_reviews r ON r.charge=c.id ORDER BY c.id`);
+    let corrected=0,skipped=0,already=0,previousMicros=0,effectiveMicros=0;
+    for(const row of rows){
+      if(row.reviewed){already++;continue;}
+      const prior=JSON.parse(row.rates) as {fallbackToReservationRates?:boolean;reference?:string};
+      if(row.model!==model.name||row.settled!==1||row.effectiveMicros!==row.micros||prior.fallbackToReservationRates||prior.reference===settlement.reference||row.cachedInput>row.input||(row.cacheWrite!==null&&row.cacheWrite>row.input-row.cachedInput)){skipped++;continue;}
+      const micros=cacheCost(model,row.input,row.output,row.cachedInput,row.cacheWrite??undefined);
+      if(micros>row.micros){skipped++;continue;}
+      corrected++;previousMicros+=row.micros;effectiveMicros+=micros;
+      if(apply){
+        store.run('INSERT INTO charge_rate_reviews(charge,previousMicros,effectiveMicros,rates,reference,created) VALUES(?,?,?,?,?,?)',row.id,row.micros,micros,rates,reference,now);
+        store.run('UPDATE charges SET micros=? WHERE id=? AND settled=1',micros,row.id);
+      }
+    }
+    return {applied:apply,corrected,skipped,already,previousMicros,effectiveMicros,creditedMicros:previousMicros-effectiveMicros};
   });
 }

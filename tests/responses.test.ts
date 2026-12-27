@@ -187,3 +187,9 @@ test('passes cached-read and cache-write counts from Responses receipts', async 
     assert.deepEqual(settled,[{inputTokens:200,outputTokens:10,cachedInputTokens:100,cacheWriteTokens:80}]);
   } finally {await fixtureServer.close();}
 });
+
+test('explicit standard request and provider processing tier are captured for settlement',async()=>{
+  const result={...response([{type:'message',status:'completed',role:'assistant',content:[{type:'output_text',text:'ok'}]}]),service_tier:'default'};
+  const f=await fixture([result]);const settled:unknown[]=[];
+  try {const c=config(f.url);const model=createModel({...c,model:{...c.model,serviceTier:'default'}},undefined,()=>u=>settled.push(u));await events(model,request());assert.equal(f.bodies[0]?.service_tier,'default');assert.equal((settled[0] as {serviceTier:string}).serviceTier,'default');}finally{await f.close();}
+});
